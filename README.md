@@ -28,10 +28,10 @@ silkbom_cli render  out.ibom.json out.html
 ```bash
 bash build.sh --quick     # fmt + clippy + cargo test
 bash build.sh --build     # 编译 + parse/project/preview 导出
-bash build.sh --verify    # 全门禁；缺环境跳过+警告，--strict 强制失败
+bash build.sh --verify    # 全门禁（含 GUI 测试）；缺环境跳过+警告，--strict 强制失败
 bash build.sh --env       # 查看环境能力表
 bash build.sh --build-gui # release GUI 同步
-bash build.sh --test-gui  # GUI 测试 + CLI parity
+bash build.sh --test-gui  # GUI 测试 + CLI parity（独立入口，默认 --verify 也包含）
 bash build.sh --fingerprint cli  # 排查看 CLI 产物是否过期（内容指纹）
 ```
 

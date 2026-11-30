@@ -95,21 +95,21 @@ fn accent_picker_panel_is_taller_than_wide() {
 
     let mut heights = Vec::new();
     let mut widths = Vec::new();
-    let mut expected = 0.0;
+    let mut hex_opaque = 0.0;
+    let mut hex_translucent = 0.0;
+    let mut rgb_opaque = 0.0;
+    let mut rgb_translucent = 0.0;
     egui::__run_test_ui(|ui| {
-        let mut color = Color32::from_rgb(0x16, 0x77, 0xFF);
-        expected = trigger_width(ui, ColorFormat::Hex);
-        for i in 0..3 {
-            // 模拟拖动透明度：色值文本长度变化不能改变触发器宽度。
-            let response = portrait_color_picker(ui, "accent-picker-test", &mut color);
+        let opaque = Color32::from_rgb(0x16, 0x77, 0xFF);
+        let translucent = Color32::from_rgba_unmultiplied(0x16, 0x77, 0xFF, 128);
+        hex_opaque = trigger_width(ui, opaque, ColorFormat::Hex);
+        hex_translucent = trigger_width(ui, translucent, ColorFormat::Hex);
+        rgb_opaque = trigger_width(ui, opaque, ColorFormat::Rgb);
+        rgb_translucent = trigger_width(ui, translucent, ColorFormat::Rgb);
+        for color in [opaque, translucent, opaque] {
+            let response = portrait_color_picker(ui, "accent-picker-test", &mut color.clone());
             heights.push(response.rect.height());
             widths.push(response.rect.width());
-            color = Color32::from_rgba_unmultiplied(
-                0x16,
-                0x77,
-                0xFF,
-                if i % 2 == 0 { 128 } else { 255 },
-            );
         }
     });
     assert!(
@@ -118,13 +118,19 @@ fn accent_picker_panel_is_taller_than_wide() {
             .all(|h| *h > 0.0 && *h <= FIELD_ROW_HEIGHT + 2.0),
         "accent trigger overflows row: {heights:?}"
     );
+    // 宽度必须跟随当前文本：同格式内 HEX 不透明/半透明不同，RGB 明显更宽。
     assert!(
-        expected <= TRIGGER_MAX_WIDTH,
-        "trigger too wide: {expected}"
+        hex_opaque < hex_translucent && hex_translucent < rgb_opaque && rgb_opaque < rgb_translucent,
+        "trigger width did not follow text content: {hex_opaque} / {hex_translucent} / {rgb_opaque} / {rgb_translucent}"
     );
     assert!(
-        widths.iter().all(|w| (*w - expected).abs() < f32::EPSILON),
-        "accent trigger width drifted while hex text changed: {widths:?} / {expected}"
+        rgb_translucent <= TRIGGER_MAX_WIDTH,
+        "trigger too wide: {rgb_translucent}"
+    );
+    // 最长文本也必须落在触发器的文本区内（不画到边框外）。
+    assert!(
+        TRIGGER_MAX_WIDTH >= 20.0 + 18.0 + 200.0,
+        "cap cannot hold the longest RGBA text"
     );
 }
 

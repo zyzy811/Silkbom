@@ -99,7 +99,7 @@ pub const FIELD_LABEL_WIDTH: f32 = 128.0;
 /// 按钮紧贴控件右侧，故只预留自身宽度 + 一个 SPACE_2 间距。
 pub const FIELD_RESET_BUTTON_WIDTH: f32 = 30.0;
 /// 中间控件左对齐并设上限，右侧空白留给恢复默认按钮。
-/// 路径字段例外：用满剩余宽度显示长路径，不套这个上限。
+/// 主题色例外：用满剩余宽度容纳自适应触发器与 6 个预设色块。
 pub const FIELD_CONTROL_MAX_WIDTH: f32 = 360.0;
 /// 路径行里「选择目录」按钮的槽宽，放满后恢复默认按钮紧跟其后。
 pub const FIELD_PATH_BUTTON_SLOT: f32 = FIELD_RESET_BUTTON_WIDTH + SPACE_1;
@@ -412,6 +412,14 @@ impl Tokens {
 /// 取当前上下文的令牌；`theme_preference` 已在 `App::logic` 中设置。
 pub fn current(ctx: &Context, accent: AccentChoice) -> Tokens {
     Tokens::new(Mode::from_ctx(ctx), accent)
+}
+
+/// GitHub 徽章图标只用商标允许的纯黑 / 纯白，不跟随主题色染色。
+pub fn github_mark_tint(ctx: &Context) -> Color32 {
+    match Mode::from_ctx(ctx) {
+        Mode::Light => Color32::BLACK,
+        Mode::Dark => Color32::WHITE,
+    }
 }
 
 fn rgb(h: Color32) -> (f32, f32, f32) {

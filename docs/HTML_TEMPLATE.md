@@ -2,7 +2,7 @@
 
 ## 结构与注入
 
-模板在 `assets/ibom/`，清单 `template.json`（schema 1）。`Template::render_with()` 单次扫描占位符：`///CONFIG///`、`///PCBDATA///`、`///PADNUMBERS///` 运行时注入，其余走 `files`/`optional_files`。内置模板是编译期快照，`--template-dir` 走磁盘热替换；**改模板必须重建 release**。仅 release 的 `build.rs` 剥离 CSS/JS 注释（保留 `/*!`），debug/外置保留原注释；`builtin_snapshot_matches_disk_assets` 按剥离口径比对，`verify/1-js-strip` 用 acorn 校验等价性。
+模板在 `assets/ibom/`，清单 `template.json`（schema 1）。`Template::render_with()` 单次扫描占位符：`///CONFIG///`、`///PCBDATA///`、`///PADNUMBERS///` 运行时注入，其余走 `files`/`optional_files`。内置模板是编译期快照，`--template-dir` 走磁盘热替换；**改模板必须重建 release**。内置模板由 `build.rs` 在所有 profile 统一剥离 CSS/JS 注释（保留 `/*!`），源码/`--template-dir` 外置模板保留原注释；`builtin_snapshot_matches_disk_assets` 按剥离口径比对，`verify/1-js-strip` 用 acorn 校验等价性。
 
 模块：`ibom.html`、`ibom.css`、`pure.js`、`namespace.js`、`render.js`、`util.js`、`table-util.js`，以及同一 IIFE 的四个物理分片 `ibom-state/core/ui/entry.js`（在 HTML 中紧邻注入，共享闭包）。`pure.js` 只放无 DOM/副作用的纯状态变换，运行时与 `tests/js/unit/*.js` 共用；`tests/python/check_ibom_split.py` 锁定分片拼接逐字节一致，合法行为变化需确认后 `--refresh` 更新基线。分栏由 fork 自实现，不加载 `split.js`。
 

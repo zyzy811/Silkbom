@@ -27,7 +27,7 @@
 - **共享原语**：`geometry::ArcEnvelope`、`norm_angle` 单一实现；`layer_semantics` 与 `mapper::ibom_rules::projection_layer` 是两个映射域，不合并。不引入多边形布尔库、`zerocopy`/`bytemuck`/`memmap2`、async runtime、workspace 拆分。
 - **事件与取消**：`Event::Started/Finished/Warning` 是值，CLI 文本/JSONL 与 GUI 阶段进度共用；协作式取消在 stage / parse 子阶段 / 每 1024 对象检查，返回 `Error::Cancelled(stage)`，不产半成品。
 - **日志/i18n**：人类可读行统一「时间→级别→来源→正文」；JSONL 的 `level` 完整、退出码不变，正文原文固定英文。核心零 locale；`rust-i18n` 字典只在 GUI 渲染层，`tests/i18n_keys.rs` 锁双字典。
-- **模板**：`Template::render_with` 是单一注入口；仅 release 由 `build.rs` 剥离 CSS/JS 注释（保留 `/*!`）；改 `assets/ibom/*` 必须重建 release。
+- **模板**：`Template::render_with` 是单一注入口；所有 profile 由 `build.rs` 统一剥离 CSS/JS 注释（保留 `/*!`）；改 `assets/ibom/*` 必须重建 release。
 
 ## 产物命名与对比
 

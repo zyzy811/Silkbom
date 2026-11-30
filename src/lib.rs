@@ -25,3 +25,4 @@ pub mod probe;
 pub mod scanner;
 pub mod schema_version;
 pub mod stroke_font;
+pub mod version;

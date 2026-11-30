@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender};
 use eframe::{App, CreationContext, Frame, Storage};
 use egui::{
-    Align, Color32, Context, CornerRadius, Id, Layout, Rect, Response, RichText, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
+    Align, Color32, Context, CornerRadius, CursorIcon, Id, Layout, Rect, Response, RichText, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
 };
 use elegance::{
     Accent, Badge, BadgeTone, Button, ButtonSize, Modal, ProgressBar, SegmentedControl, Toast,
@@ -128,11 +128,12 @@ fn color_swatch(ui: &mut Ui, id: &str, color: Color32, selected: bool, label: &s
 ///
 /// `Ui::add_sized` 内部用 `centered_and_justified`，短文本会在固定槽里居中；
 /// 字段标签与路径文本必须贴同一条左基线，因此改用左对齐布局分配同样的尺寸。
-/// 路径字段用满剩余宽度显示长路径，其他控件保持统一上限；
+/// 控件统一保持上限，主题色例外；路径按钮与恢复按钮都紧跟路径文字。
 /// 返回的是控件区宽度，恢复按钮另占行尾预留槽。
 fn field_control_width(field: GuiField, available: f32, reset_reserve: f32) -> f32 {
     let available = available - reset_reserve;
-    if matches!(field, GuiField::TemplateDir | GuiField::OutputDir) {
+    if field == GuiField::Accent {
+        // 主题色行要同时容下自适应触发器与 6 个预设色块。
         available.max(80.0)
     } else {
         available.clamp(80.0, FIELD_CONTROL_MAX_WIDTH)
@@ -615,12 +616,15 @@ impl SilkbomApp {
                         .max_rect(slider_rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
-                slider_ui.add(
-                    elegance::Slider::new(&mut self.settings.$member, ($min)..=($max))
-                        .desired_width(slot.width())
-                        .step(1.0)
-                        .suffix("%"),
-                );
+                // elegance Slider 悬停设 Grab，Windows 映射为四向十字；水平滑条用左右箭头。
+                slider_ui
+                    .add(
+                        elegance::Slider::new(&mut self.settings.$member, ($min)..=($max))
+                            .desired_width(slot.width())
+                            .step(1.0)
+                            .suffix("%"),
+                    )
+                    .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
             }};
         }
 
@@ -651,7 +655,7 @@ impl SilkbomApp {
                         ui.add_space(SPACE_2);
                         let row_height = FIELD_ROW_HEIGHT;
                         // 恢复按钮紧贴控件右侧，只有显示它的行才预留自身宽度 + 间距。
-                        // 路径字段用满剩余宽度显示长路径，其他控件受 FIELD_CONTROL_MAX_WIDTH 上限。
+                        // 控件统一受 FIELD_CONTROL_MAX_WIDTH 上限，主题色行例外。
                         let reset_reserve = if field.shows_reset() {
                             FIELD_RESET_BUTTON_WIDTH + SPACE_2
                         } else {
@@ -875,15 +879,18 @@ impl SilkbomApp {
                                                 .max_rect(slider_rect)
                                                 .layout(Layout::left_to_right(Align::Center)),
                                         );
-                                        slider_ui.add(
-                                            elegance::Slider::new(
-                                                &mut self.settings.board_rotation,
-                                                -BOARD_ROTATION_MAX_DEG..=BOARD_ROTATION_MAX_DEG,
+                                        slider_ui
+                                            .add(
+                                                elegance::Slider::new(
+                                                    &mut self.settings.board_rotation,
+                                                    -BOARD_ROTATION_MAX_DEG
+                                                        ..=BOARD_ROTATION_MAX_DEG,
+                                                )
+                                                .desired_width(slot.width())
+                                                .step(BOARD_ROTATION_STEP_DEG as f64)
+                                                .suffix("°"),
                                             )
-                                            .desired_width(slot.width())
-                                            .step(BOARD_ROTATION_STEP_DEG as f64)
-                                            .suffix("°"),
-                                        );
+                                            .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
                                     }
                                     GuiField::HtmlOffsetBackRotation => {
                                         ui.add(
@@ -1244,12 +1251,14 @@ impl SilkbomApp {
                 .max_rect(slider_rect)
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        slider_ui.add(
-            elegance::Slider::new(target, min..=max)
-                .desired_width(width)
-                .step(1.0)
-                .suffix("%"),
-        );
+        slider_ui
+            .add(
+                elegance::Slider::new(target, min..=max)
+                    .desired_width(width)
+                    .step(1.0)
+                    .suffix("%"),
+            )
+            .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
     }
 
     /// 树节点中的单一开关行：缩进 + 字段标签 + Switch，无恢复按钮。
@@ -1992,6 +2001,11 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    #[test]
+    fn gui_version_matches_core_version() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), silkbom::version::VERSION);
+    }
+
     fn tree_test_app() -> SilkbomApp {
         let settings = Settings::default();
         let fields_draft = format_list(&settings.fields);
@@ -2091,20 +2105,29 @@ mod tests {
     }
 
     #[test]
-    fn path_fields_take_available_width_and_keep_buttons_together() {
+    fn path_fields_cap_width_and_keep_buttons_together() {
         let available = 900.0;
         let reserve = FIELD_RESET_BUTTON_WIDTH + SPACE_2;
-        let path_width = field_control_width(GuiField::TemplateDir, available, reserve);
+        let template_width = field_control_width(GuiField::TemplateDir, available, reserve);
+        let output_width = field_control_width(GuiField::OutputDir, available, reserve);
+        let accent_width = field_control_width(GuiField::Accent, available, reserve);
         let capped_width = field_control_width(GuiField::Unit, available, reserve);
+        assert_eq!(
+            template_width, FIELD_CONTROL_MAX_WIDTH,
+            "template path must be capped: {template_width}"
+        );
+        assert_eq!(
+            output_width, FIELD_CONTROL_MAX_WIDTH,
+            "output path must be capped: {output_width}"
+        );
         assert!(
-            path_width > FIELD_CONTROL_MAX_WIDTH,
-            "path field must not be capped: {path_width}"
+            accent_width > FIELD_CONTROL_MAX_WIDTH,
+            "accent row must fit the adaptive trigger plus 6 swatches: {accent_width}"
         );
         assert_eq!(capped_width, FIELD_CONTROL_MAX_WIDTH);
-        // 路径文本占满控件减去单个按钮槽，按钮贴控件右缘；
-        // 恢复按钮紧随控件之后，二者只隔一个 SPACE_2。
+        // 路径文本 = 控件上限 - 单个按钮槽；恢复按钮紧随控件之后。
         assert_eq!(FIELD_PATH_BUTTON_SLOT, FIELD_RESET_BUTTON_WIDTH + SPACE_1);
-        assert!(path_width - FIELD_PATH_BUTTON_SLOT > 600.0);
+        assert!(template_width - FIELD_PATH_BUTTON_SLOT > 300.0);
     }
 
     #[test]

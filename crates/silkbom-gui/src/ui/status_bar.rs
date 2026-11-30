@@ -29,7 +29,7 @@ pub fn show(app: &mut SilkbomApp, ui: &mut Ui) {
             .to_string(),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(format!("v{}", env!("CARGO_PKG_VERSION")));
+            ui.label(format!("v{}", silkbom::version::VERSION));
         });
     });
 }

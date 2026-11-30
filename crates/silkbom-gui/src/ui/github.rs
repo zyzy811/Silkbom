@@ -1,21 +1,24 @@
 //! 设置页「关于」里的 GitHub 徽章。
 //!
-//! 图标源 `assets/github.svg`（阿里巴巴矢量图标库的路径），构建前预渲染为
-//! 64×64 RGBA PNG 内置。运行时只解码一张小纹理，白色像素用 tint 跟随当前
-//! 主题文字色；不再在 Rust 侧手写 SVG 路径 flatten，避免轮廓失真。
+//! 图标源 `assets/github.svg` = Primer Octicons `mark-github-16.svg`
+//! (<https://github.com/primer/octicons>)，MIT，Copyright (c) 2026 GitHub Inc.
+//! 构建前预渲染为 64×64 RGBA PNG 内置。运行时按明暗模式给白色剪影上纯黑 /
+//! 纯白，保持 GitHub 商标允许的配色；不跟随主题色随意染色。
 
 use std::sync::OnceLock;
 
 use egui::{
-    pos2, vec2, Color32, ColorImage, CornerRadius, CursorIcon, FontId, FontSelection, Rect,
-    Response, TextWrapMode, TextureHandle, TextureOptions, Ui, Vec2, WidgetText,
+    pos2, vec2, ColorImage, CornerRadius, CursorIcon, FontId, FontSelection, Rect, Response,
+    TextWrapMode, TextureHandle, TextureOptions, Ui, Vec2, WidgetText,
 };
 
-use crate::theme::{current, AccentChoice, FONT_BODY, ICON_REGULAR, RADIUS_FULL, SPACE_1, SPACE_2};
+use crate::theme::{
+    current, github_mark_tint, AccentChoice, FONT_BODY, ICON_REGULAR, RADIUS_FULL, SPACE_1, SPACE_2,
+};
 
 pub const REPO_URL: &str = "https://github.com/zyzy811/Silkbom";
 
-/// 白色图标 + 透明背景，便于按主题 tint。
+/// 官方 Octicons 预渲染的白色剪影 + 透明背景，运行时只上纯黑 / 纯白。
 const ICON_PNG: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/github.png"));
 
 fn icon_image() -> &'static ColorImage {
@@ -38,7 +41,7 @@ fn icon_texture(ui: &Ui) -> TextureHandle {
     )
 }
 
-fn paint_mark(ui: &Ui, tint: Color32, rect: Rect) {
+fn paint_mark(ui: &Ui, tint: egui::Color32, rect: Rect) {
     ui.painter().image(
         icon_texture(ui).id(),
         rect,
@@ -79,7 +82,7 @@ pub fn badge(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>) -> 
             pos2(rect.min.x + SPACE_1, rect.center().y - icon_size / 2.0),
             vec2(icon_size, icon_size),
         );
-        paint_mark(ui, palette.text, icon_rect);
+        paint_mark(ui, github_mark_tint(ui.ctx()), icon_rect);
         ui.painter().galley(
             pos2(
                 icon_rect.max.x + SPACE_1,
@@ -97,16 +100,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_icon_is_a_transparent_rgba_silhouette() {
+    fn embedded_icon_is_a_transparent_white_silhouette() {
         let image = icon_image();
         assert_eq!(image.width(), 64);
         assert_eq!(image.height(), 64);
-        let solid = image.pixels.iter().filter(|p| p.a() > 200).count();
-        assert!(solid > 500, "icon looks empty: {solid} solid pixels");
+        let solid: Vec<_> = image.pixels.iter().filter(|p| p.a() > 200).collect();
+        assert!(
+            solid.len() > 500,
+            "icon looks empty: {} solid pixels",
+            solid.len()
+        );
+        assert!(
+            solid
+                .iter()
+                .all(|p| p.r() > 250 && p.g() > 250 && p.b() > 250),
+            "icon must be a white silhouette before tinting"
+        );
         assert_eq!(
             image.pixels[0].a(),
             0,
             "icon must have a transparent corner"
+        );
+    }
+
+    #[test]
+    fn icon_source_is_upstream_octicons_mark() {
+        let svg = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/github.svg"));
+        assert!(
+            svg.contains("M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656"),
+            "github.svg must stay the official Primer Octicons mark-github path"
         );
     }
 

@@ -33,7 +33,7 @@ bash build.sh --quick     # fmt + clippy + cargo test
 bash dev/scripts/setup_test_env.sh  # 一次性准备数据 venv + npm 依赖
 bash build.sh --verify    # 全部可用门禁，缺环境跳过+警告；源码变更先 --compile
 bash build.sh --env       # 环境能力表；--verify <group> 只跑一组；--strict 缺失即失败
-bash build.sh --build-gui / --test-gui  # GUI 单独入口
+bash build.sh --build-gui / --test-gui  # GUI 单独入口（GUI 测试也在默认 --verify 内）
 bash dev/scripts/gen_verify_html.sh
 silkbom_cli preview <board.brd> <out.html>
 silkbom_cli render <ibom.json> <out.html> [--template-dir <dir>]
@@ -55,11 +55,11 @@ python .workbuddy/skills/silkbom-ops/scripts/check_environment.py --capability <
 | 单位 | IR 固定整数 nm；mapper 是唯一输出单位边界；raw mil 直接 render |
 | 旁路 | `Pad.number` 走 `padnumbersGz`/`padmounts`；official 链注入 null |
 | 字型 | `font_data` 只含板上实际用字 ∪ 空格；表外字符写 `?` |
-| 模板 | 改 `assets/ibom/*` 后必须重建 release；仅 release 剥离 CSS/JS 注释 |
+| 模板 | 改 `assets/ibom/*` 后必须重建 release；内置模板所有 profile 统一剥离 CSS/JS 注释（保留 `/*!`），外置模板保留原注释 |
 | 丝印 | `char_width` 控宽；单一油墨色；`svgpath` 进 edge 白名单 |
 | 高亮 | 焊盘只有一类；三态分组键＝有效网络 / 无网络铜 / NPTH |
 | 日志 | `--log-file` 首次失败可见；`AtomicBool` 抑制重复；退出码与 JSONL 协议不变 |
-| GUI | 默认桌面入口，复用核心 pipeline；`--build-gui`/`--test-gui` 不在默认 `--verify` |
+| GUI | 默认桌面入口，复用核心 pipeline；GUI 测试在默认 `--verify` 的 `gui` 组，`--build-gui`/`--test-gui` 仍是独立入口 |
 
 细节：`docs/FORMAT.md`、`docs/PLACE_BOUND_ROTATION_IBOM.md`、`docs/HTML_TEMPLATE.md`、`docs/GUI.md`。
 

@@ -183,7 +183,7 @@ fn config_and_about(app: &mut SilkbomApp, ui: &mut Ui) {
         let link = github::badge(
             ui,
             app.settings.accent,
-            format!("Silkbom v{}", env!("CARGO_PKG_VERSION")),
+            format!("Silkbom v{}", silkbom::version::VERSION),
         )
         .on_hover_text(tr("app.github_repo"));
         if link.clicked() {

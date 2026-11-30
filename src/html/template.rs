@@ -318,10 +318,6 @@ mod tests {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/ibom");
         let disk = Template::load(Some(&assets)).expect("disk template");
         assert_eq!(builtin.template, disk.template, "ibom.html drifted");
-        let stripped = fs::read_to_string(Path::new(env!("OUT_DIR")).join("ibom_min/stripped.txt"))
-            .expect("read strip marker")
-            .trim()
-            == "1";
         assert_eq!(
             builtin.parts.len(),
             disk.parts.len(),
@@ -332,9 +328,7 @@ mod tests {
                 .parts
                 .get(name)
                 .unwrap_or_else(|| panic!("disk template missing {name}"));
-            let expected = if !stripped {
-                disk_text.clone()
-            } else if name == super::CSS_PART {
+            let expected = if name == super::CSS_PART {
                 super::strip_comments::strip_css_comments(disk_text)
             } else if super::JS_PARTS.contains(&name.as_str()) {
                 super::strip_comments::strip_js_comments(disk_text)

@@ -1,7 +1,7 @@
 //! 竖长方形主题色选择器。
 //!
 //! 参考 Ant Design (<https://github.com/ant-design/ant-design>) components/color-picker：
-//! 触发器是带边框的容器（透明棋格色块 + 按格式预留槽位的文本），文本随 HEX/RGB 格式切换；
+//! 触发器是带边框的容器（透明棋格色块 + 按当前文本实测宽度自适应的文本），文本随 HEX/RGB 格式切换；
 //! 弹层内 HEX/RGB 是就地两段式切换器并与数值输入框同一行（egui 0.37 一个视窗
 //! 只允许一个 popup，嵌套下拉会顶掉取色弹层），预览色块移到色相/透明度滑块右侧；
 //! HEX 色值与透明度是独立输入框，RGB 为 R/G/B + 透明度。
@@ -22,8 +22,10 @@ use crate::theme::{FIELD_ROW_HEIGHT, FONT_SMALL};
 pub const POPUP_WIDTH: f32 = 340.0;
 /// SV 主选色区：圆角正方形，宽度等于弹窗内容宽（`POPUP_WIDTH - 28`）。
 pub const PLANE_SIZE: f32 = 312.0;
-/// 触发器宽度上限：RGB 最长文本也能完整显示；HEX 档按内容自适应收窄。
-pub const TRIGGER_MAX_WIDTH: f32 = 188.0;
+/// 触发器宽度上限：给同行的预设色块留出空间；超出部分文本省略号截断。
+pub const TRIGGER_MAX_WIDTH: f32 = 240.0;
+/// 触发器内边距：色块左 6 + 色块与文字间 6 + 文字右 6。
+const TRIGGER_INNER_PAD: f32 = 18.0;
 const SLIDER_HEIGHT: f32 = 20.0;
 const GAP: f32 = 8.0;
 const RADIUS: u8 = 8;
@@ -187,23 +189,16 @@ pub fn format_text(color: Color32, format: ColorFormat) -> String {
     }
 }
 
-/// 当前格式的最长文本槽位：宽度按格式预留，色值拖动时不抖动。
-const fn text_slots(format: ColorFormat) -> usize {
-    match format {
-        // `#RRGGBB,100%`
-        ColorFormat::Hex => 12,
-        // `rgba(255, 255, 255, 0.50)`
-        ColorFormat::Rgb => 25,
-    }
-}
-
-/// 触发器宽度：色块 + 等宽字符槽位 + 内边距，左对齐自适应。
-pub fn trigger_width(ui: &Ui, format: ColorFormat) -> f32 {
-    let char_width = ui
-        .ctx()
-        .fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(FONT_SMALL), '0'));
-    let text_width = text_slots(format) as f32 * char_width;
-    (PREVIEW_SIZE + 12.0 + text_width).min(TRIGGER_MAX_WIDTH)
+/// 触发器宽度：色块 + 内边距 + 当前文本实测宽度，随内容自适应且有上限。
+pub fn trigger_width(ui: &Ui, color: Color32, format: ColorFormat) -> f32 {
+    let text = format_text(color, format);
+    let text_width = crate::widgets::measure_text(
+        ui,
+        &text,
+        egui::FontSelection::FontId(FontId::monospace(FONT_SMALL)),
+    )
+    .x;
+    (PREVIEW_SIZE + TRIGGER_INNER_PAD + text_width).min(TRIGGER_MAX_WIDTH)
 }
 
 /// elegance `Popover` 只提供「弹窗中心对齐触发器中心」的 Bottom 档；
@@ -231,9 +226,9 @@ pub fn portrait_color_picker(ui: &mut Ui, id_salt: &'static str, color: &mut Col
         .data_mut(|d| d.get_temp::<ColorFormat>(id.with("format")))
         .unwrap_or_default();
 
-    // 按格式预留槽位：同格式内色值长度变化不改变宽度，拖动时不抖动。
-    // 文字直接画在同一个 click 区域上，不再用 Label 覆盖拦截点击。
-    let width = trigger_width(ui, format);
+    // 触发器宽度跟当前文本实测宽度走：HEX 不透明时最短，RGBA 半透明时最长。
+    // 上限只用于给同行预设色块留空间；超宽时文本省略号截断，绝不画到边框外。
+    let width = trigger_width(ui, *color, format);
     let (rect, trigger) = ui.allocate_exact_size(vec2(width, FIELD_ROW_HEIGHT), Sense::click());
     if ui.is_rect_visible(rect) {
         let radius = CornerRadius::same(RADIUS);
@@ -246,11 +241,17 @@ pub fn portrait_color_picker(ui: &mut Ui, id_salt: &'static str, color: &mut Col
         );
         paint_preview(ui.painter(), block, *color, p.card, p.border);
         let text_left = block.right() + 6.0;
-        ui.painter().text(
-            pos2(text_left, rect.center().y),
-            Align2::LEFT_CENTER,
+        let text_avail = (rect.right() - 6.0 - text_left).max(0.0);
+        let mut job = egui::text::LayoutJob::simple_singleline(
             format_text(*color, format),
             FontId::monospace(FONT_SMALL),
+            p.text,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(text_avail);
+        let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+        ui.painter().galley(
+            pos2(text_left, rect.center().y - galley.size().y * 0.5),
+            galley,
             p.text,
         );
     }
@@ -535,21 +536,24 @@ impl From<&Response> for HandleState {
 ///
 /// 只有用户真正改动（或按回车提交）才返回本次文本；非编辑帧只显示规范值，
 /// 不把规范化文本再解析一遍，避免量化误差在拖动滑块时反复累积。
+/// 取色器弹层内的单行输入框：固定 28px 行高、收紧横向内边距、文字垂直居中。
+fn color_edit<'a>(buffer: &'a mut String, width: f32) -> TextEdit<'a> {
+    // 默认 TextEdit 只有 20px（等宽 `%` 下半被裁），且 elegance 把 14px 的
+    // button_padding 带进 frame，54px 框只剩 26px 内容宽，`100%` 被裁成 `100°`。
+    // 垂直方向默认是 LEFT_TOP，12px 文字在 28px 框里贴顶，必须显式居中。
+    TextEdit::singleline(buffer)
+        .font(TextStyle::Monospace)
+        .align(Align2::LEFT_CENTER)
+        .desired_width(width)
+        .margin(Margin::symmetric(INPUT_MARGIN_X, 0))
+}
+
 fn edit_field(ui: &mut Ui, id: Id, canonical: String, width: f32) -> (Response, Option<String>) {
     let mut buffer = ui
         .ctx()
         .data_mut(|d| d.get_temp::<String>(id))
         .unwrap_or_else(|| canonical.clone());
-    // 固定高度 + 收紧横向内边距：默认 TextEdit 只有 20px（等宽 `%` 下半被裁），
-    // 且 elegance 把 14px 的 button_padding 带进 frame，54px 框只剩 26px 内容宽，
-    // `100%` 被横向裁成 `100°`。两者都要显式指定。
-    let response = ui.add_sized(
-        [width, INPUT_ROW_HEIGHT],
-        TextEdit::singleline(&mut buffer)
-            .font(TextStyle::Monospace)
-            .desired_width(width)
-            .margin(Margin::symmetric(INPUT_MARGIN_X, 0)),
-    );
+    let response = ui.add_sized([width, INPUT_ROW_HEIGHT], color_edit(&mut buffer, width));
     let enter = (response.has_focus() || response.lost_focus())
         && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let submitted = (response.changed() || enter).then(|| buffer.clone());
@@ -991,6 +995,61 @@ mod tests {
         for height in heights {
             assert!((height - INPUT_ROW_HEIGHT).abs() < 1e-5, "height {height}");
         }
+    }
+
+    #[test]
+    fn trigger_galley_never_exceeds_the_visible_text_area() {
+        // 回归：glyph_width 在字形未加载时返回 0，按槽位估算会让触发器宽度
+        // 恒定 32px，RGBA 文本实测 200px 直接画到边框外。这里用真实 layout
+        // 断言「按 trigger_width 分配后，文本 galley 都在框内」。
+        egui::__run_test_ui(|ui| {
+            for color in [
+                Color32::from_rgb(0x16, 0x77, 0xFF),
+                Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 128),
+            ] {
+                for format in [ColorFormat::Hex, ColorFormat::Rgb] {
+                    let width = trigger_width(ui, color, format);
+                    let text_avail = (width - PREVIEW_SIZE - TRIGGER_INNER_PAD).max(0.0);
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        format_text(color, format),
+                        FontId::monospace(FONT_SMALL),
+                        Color32::WHITE,
+                    );
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(text_avail);
+                    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+                    assert!(
+                        galley.size().x <= text_avail + f32::EPSILON,
+                        "galley {:?} overflows {text_avail}px text area",
+                        galley.size()
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn color_inputs_are_vertically_centered() {
+        // 回归：TextEdit 默认 LEFT_TOP，28px 框里 12px 等宽文字贴顶，
+        // 与同行的两段式 HEX/RGB 切换器（CENTER_CENTER）视觉上不齐。
+        egui::__run_test_ui(|ui| {
+            let mut buffer = String::from("rgba(255, 255, 255, 0.50)");
+            ui.allocate_ui_with_layout(
+                vec2(NUMERIC_INPUT_WIDTH, INPUT_ROW_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    let output = color_edit(&mut buffer, NUMERIC_INPUT_WIDTH).show(ui);
+                    let rect = output.response.rect;
+                    let galley_top = output.galley_pos.y;
+                    let galley_bottom = galley_top + output.galley.size().y;
+                    let top_gap = galley_top - rect.top();
+                    let bottom_gap = rect.bottom() - galley_bottom;
+                    assert!(
+                        (top_gap - bottom_gap).abs() <= 1.0,
+                        "text not vertically centered: top={top_gap} bottom={bottom_gap} rect={rect:?}"
+                    );
+                },
+            );
+        });
     }
 
     #[test]

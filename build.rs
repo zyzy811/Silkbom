@@ -111,11 +111,7 @@ fn prepare_templates() {
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("ibom_min");
     fs::create_dir_all(&out).unwrap();
-    // 仅 release 剥离：debug/test 保留原注释，方便源码级调试与内置/外置对照。
-    let strip = env::var("PROFILE").unwrap_or_default() == "release";
-    fs::write(out.join("stripped.txt"), if strip { "1" } else { "0" })
-        .expect("write strip marker to OUT_DIR");
-
+    // 所有 profile 统一剥离：内置产物与源码/外置模板的口径固定，避免 debug/release 漂移。
     // HTML 模板本身不剥注释，但仍走 OUT_DIR，均由 manifest 派生路径。
     let html = fs::read_to_string(assets.join(&template_name))
         .unwrap_or_else(|e| panic!("read {template_name}: {e}"));
@@ -127,9 +123,7 @@ fn prepare_templates() {
         println!("cargo:rerun-if-changed={}", src.display());
         let text =
             fs::read_to_string(&src).unwrap_or_else(|e| panic!("read {}: {e}", src.display()));
-        let stripped = if !strip {
-            text
-        } else if name.ends_with(".css") {
+        let stripped = if name.ends_with(".css") {
             strip_comments::strip_css_comments(&text)
         } else if name.ends_with(".js") {
             strip_comments::strip_js_comments(&text)

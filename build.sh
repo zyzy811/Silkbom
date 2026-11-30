@@ -6,16 +6,17 @@
 #   --compile      compile release CLI + sync exe to dist/
 #   --build        default: --compile + parse/project/preview export
 #   --quick        Rust fmt + clippy + test only
-#   --verify       all available gates on the delivery path, NO recompile
+#   --verify       all available gates (incl. GUI tests), NO release recompile
 #   --build-gui    compile release GUI + sync exe to dist/
-#   --test-gui     build CLI, run GUI tests (incl. CLI parity) + fmt
+#   --test-gui     build CLI, run GUI tests (incl. CLI parity) + fmt (standalone)
 #   --sync-bin     sync an already-built release exe into dist/
 #   --audit-git    repository exclusion audit
 #   --env          print environment capability table and exit
 #
 # Verify gates are grouped by external dependency: rust, cli, samples, data
-# (Python/jsonschema), js (node/acorn), ui (Python/playwright). A missing group
-# is skipped with a warning; pass --strict to make it a hard error (CI).
+# (Python/jsonschema), js (node/acorn), ui (Python/playwright), gui (cargo +
+# GUI test harness, builds a debug CLI for parity). A missing group is skipped
+# with a warning; pass --strict to make it a hard error (CI).
 # `bash build.sh --verify data` runs only that group; groups compose by the
 # dependency order above.
 #
@@ -398,6 +399,9 @@ probe_env_group() {
       "$PY_UI" -c 'import playwright' >/dev/null 2>&1 || \
         reason="$PY_UI lacks playwright"
       ;;
+    gui)
+      command -v cargo >/dev/null 2>&1 || reason="cargo not on PATH"
+      ;;
     *) reason="unknown group: $group" ;;
   esac
   if [[ -z "$reason" ]]; then ENV_READY[$group]=1; else ENV_READY[$group]=0; fi
@@ -406,7 +410,7 @@ probe_env_group() {
 
 probe_env() {
   local groups=("$@") g
-  [[ ${#groups[@]} -gt 0 ]] || groups=(rust cli samples data js ui)
+  [[ ${#groups[@]} -gt 0 ]] || groups=(rust cli samples data js ui gui)
   for g in "${groups[@]}"; do probe_env_group "$g"; done
   echo "[env] capability table"
   for g in "${groups[@]}"; do
@@ -490,11 +494,11 @@ fi
 
 # --- --verify: verification only, never recompiles -------------------------
 do_verify() {
-  local groups=(rust cli samples data js ui)
+  local groups=(rust cli samples data js ui gui)
   if [[ -n "$ENV_FILTER" ]]; then
     case "$ENV_FILTER" in
-      rust|cli|samples|data|js|ui) groups=("$ENV_FILTER") ;;
-      *) echo "unknown verify group: $ENV_FILTER (expected rust|cli|samples|data|js|ui)" >&2; return 2 ;;
+      rust|cli|samples|data|js|ui|gui) groups=("$ENV_FILTER") ;;
+      *) echo "unknown verify group: $ENV_FILTER (expected rust|cli|samples|data|js|ui|gui)" >&2; return 2 ;;
     esac
   fi
   probe_env "${groups[@]}"
@@ -503,9 +507,10 @@ do_verify() {
   : "${PRIMARY_NAME:=}"
   : "${PRIMARY_GOLDEN_NAME:=}"
 
-  # Only delivery groups need the CLI + samples; `--verify rust` runs standalone.
+  # Only delivery groups need the release CLI + samples; `--verify rust` and
+  # `--verify gui` run standalone (GUI builds its own debug CLI for parity).
   local need_cli=1
-  [[ "$ENV_FILTER" == "rust" ]] && need_cli=0
+  [[ "$ENV_FILTER" == "rust" || "$ENV_FILTER" == "gui" ]] && need_cli=0
   if [[ "$need_cli" == 1 ]]; then
     # Preflight: --verify never recompiles. Every delivery gate consumes the IR
     # exported below, so the CLI and primary sample are mandatory here.
@@ -574,6 +579,21 @@ do_verify() {
   fi
   run_gated rust "verify/3-clippy"      60000 180000 -- cargo clippy --manifest-path "$ROOT/Cargo.toml" --all-targets --all-features -- -D warnings
   run_gated rust "verify/3-fmt"         30000 90000  -- cargo fmt --manifest-path "$ROOT/Cargo.toml" -- --check
+  # GUI tests need a debug CLI for parity; building it does not touch the
+  # release deliverable, so --verify still never recompiles dist artifacts.
+  if [[ "${ENV_READY[gui]:-0}" == 1 ]]; then
+    run_gated gui "verify/3-gui-cli" 60000 180000 -- \
+      cargo build --manifest-path "$ROOT/Cargo.toml" --bin silkbom_cli
+    local gui_cli="$RUST_TARGET_DIR/debug/silkbom_cli"
+    [[ -x "$gui_cli.exe" ]] && gui_cli="$gui_cli.exe"
+    if [[ -f "$gui_cli" ]]; then
+      run_gated gui "verify/3-gui-test" 180000 600000 -- \
+        env SILKBOM_BIN="$gui_cli" cargo test --manifest-path "$ROOT/Cargo.toml" -p silkbom-gui
+    elif [[ -z "$ENV_FILTER" || "$ENV_FILTER" == "gui" ]]; then
+      echo "[verify] GUI CLI missing: $gui_cli (cargo build failed)" >&2
+      return 1
+    fi
+  fi
   run_gated data "verify/4-multi"       90000 240000 -- env PRIMARY_NAME="$PRIMARY_NAME" "$PY_DATA" "$ROOT/tests/python/test_multi_sample.py" "$OUT"
   # The three official oracles read the shared BoardIR 1.0.0 from verify0.
   run_gated data "verify/5-zone-geom"   60000 180000 -- "$PY_DATA" "$ROOT/tests/python/test_zone_geometry.py"
@@ -595,9 +615,9 @@ if [[ "$MODE" == "--help" || ( "$MODE" != "--build" && -n "$MODE" ) ]]; then
   echo "usage: build.sh [--compile|--build|--verify [group]|--quick|--build-gui|--test-gui|--env]" >&2
   echo "       build.sh [--sync-bin|--audit-git|--fingerprint cli|gui] [--strict]" >&2
   echo "  build gates: --compile --build --verify --quick" >&2
-  echo "  GUI gates:   --build-gui --test-gui" >&2
+  echo "  GUI gates:   --build-gui --test-gui (also inside default --verify)" >&2
   echo "  maintenance: --sync-bin --audit-git --env" >&2
-  echo "  verify groups: rust cli samples data js ui (default: all available)" >&2
+  echo "  verify groups: rust cli samples data js ui gui (default: all available)" >&2
   echo "  freshness: content fingerprints in dist/.freshness (no touch needed);" >&2
   echo "             BUILD_FRESH=1 forces a from-scratch cargo build" >&2
   echo "  --strict: missing environment fails instead of skip+warn (for CI)" >&2

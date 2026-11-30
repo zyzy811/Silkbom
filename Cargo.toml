@@ -1,6 +1,6 @@
 [package]
 name = "silkbom"
-version = "0.6.0"
+version.workspace = true
 edition = "2021"
 rust-version = "1.87"
 license = "GPL-3.0-only"
@@ -88,3 +88,6 @@ path = "dev/examples/profile.rs"
 members = ["crates/silkbom-gui"]
 default-members = ["."]
 resolver = "2"
+
+[workspace.package]
+version = "0.6.0"

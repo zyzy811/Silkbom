@@ -41,6 +41,7 @@ fn windows_main() {
     );
     println!("cargo:rerun-if-changed={}", icon.display());
 
+    // GUI crate inherits the workspace version, so VERSIONINFO matches the CLI.
     let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_owned());
     let mut parts = version
         .split('.')

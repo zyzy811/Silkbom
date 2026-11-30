@@ -237,6 +237,62 @@ fn sliders_do_not_change_values_on_mouse_wheel() {
 }
 
 #[test]
+fn every_slider_overrides_grab_with_horizontal_resize_cursor() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app = fs::read_to_string(root.join("src/app.rs")).expect("app source");
+    // elegance Slider 悬停设 Grab/Grabbing；Windows 的 winit 把二者映射为
+    // IDC_SIZEALL（四向十字箭头），与「只能水平调值」的语义不符。每个 slider
+    // 必须在 add 之后覆盖为左右箭头，否则会退回十字光标。
+    let sliders = app.matches("elegance::Slider::new(").count();
+    let overrides = app
+        .matches(".on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal)")
+        .count();
+    assert!(sliders > 0, "no sliders found — test has drifted");
+    assert_eq!(
+        sliders, overrides,
+        "{sliders} sliders but {overrides} cursor overrides; every slider must show ↔"
+    );
+    assert!(
+        !app.contains("CursorIcon::Move") && !app.contains("CursorIcon::Crosshair"),
+        "four-way/crosshair cursor contradicts a horizontal slider"
+    );
+}
+
+#[test]
+fn text_layout_uses_the_shared_measure_helper() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // 只允许 widgets.rs 作为字体测量入口；其它模块直接用 glyph_width 估算
+    // 会在字形未加载时拿到 0，触发器宽度退化成常量并让文本溢出边框。
+    let src = fs::read_dir(root.join("src"))
+        .expect("read src")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("rs"));
+    for path in src {
+        let rel = path.strip_prefix(root).expect("strip root");
+        if rel == Path::new("src/widgets.rs") {
+            continue;
+        }
+        let source = fs::read_to_string(&path).expect("read source");
+        // 忽略文档注释，只查真正的调用行。
+        let called = source.lines().any(|line| {
+            let line = line.trim_start();
+            !line.starts_with("//") && line.contains("glyph_width(")
+        });
+        assert!(
+            !called,
+            "{} must call widgets::measure_text instead of estimating glyph widths",
+            rel.display()
+        );
+    }
+    let widgets = fs::read_to_string(root.join("src/widgets.rs")).expect("widgets.rs");
+    assert!(
+        widgets.contains("pub fn measure_text"),
+        "widgets.rs must export the shared text measurement helper"
+    );
+}
+
+#[test]
 fn layer_master_switches_live_in_parent_headers() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let app = fs::read_to_string(root.join("src/app.rs")).expect("app source");

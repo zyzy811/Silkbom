@@ -38,16 +38,23 @@ pub fn outline_press_feedback(ui: &Ui, response: &Response, accent: AccentChoice
     );
 }
 
-fn galley_size(ui: &Ui, text: &str, font_size: f32) -> egui::Vec2 {
-    // 颜色不参与测宽；不指定颜色，避免视觉令牌静态门禁误判。
-    WidgetText::from(RichText::new(text).size(font_size))
-        .into_galley(
-            ui,
-            Some(TextWrapMode::Extend),
-            f32::INFINITY,
-            FontSelection::FontId(FontId::proportional(font_size)),
-        )
+/// 统一的文本实测尺寸入口。
+///
+/// 禁止用 `glyph_width('c') × 字符数` 估算：字形未加载时 `glyph_width` 返回 0，
+/// 尺寸会退化成常量，长文本直接画到控件边框外。走完整 layout 拿到真实 galley。
+pub fn measure_text(ui: &Ui, text: &str, font: FontSelection) -> egui::Vec2 {
+    // 颜色不参与测宽；不指定颜色，避免视觉令牌静态门禁误判硬编码颜色。
+    WidgetText::from(RichText::new(text))
+        .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, font)
         .size()
+}
+
+fn galley_size(ui: &Ui, text: &str, font_size: f32) -> egui::Vec2 {
+    measure_text(
+        ui,
+        text,
+        FontSelection::FontId(FontId::proportional(font_size)),
+    )
 }
 
 /// 与 elegance `Select` 默认测宽一致：按最宽选项而非当前选项，避免切换后重排。
