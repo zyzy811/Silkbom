@@ -1480,19 +1480,19 @@ function refreshTriSeg(containerId, currentValue) {
 
 function populateThemeSeg() {
   populateTriSeg("themeSeg", [
-    ["auto", "menu.theme.auto"],
+    ["system", "menu.theme.system"],
     ["light", "menu.theme.light"],
     ["dark", "menu.theme.dark"],
-  ], function () { return IBOM.state.settings.themeMode || "auto"; },
+  ], function () { return IBOM.state.settings.themeMode || "system"; },
     function (v) { IBOM.bom.setTheme(v); }, "menu.colorTheme");
 }
 
 function populateLanguageSeg() {
   populateTriSeg("languageSeg", [
-    ["auto", "menu.language.auto"],
+    ["system", "menu.language.system"],
     ["zh-CN", "menu.language.zh_cn"],
     ["en", "menu.language.en"],
-  ], function () { return IBOM.state.settings.language || "auto"; },
+  ], function () { return IBOM.state.settings.language || "system"; },
     function (v) { IBOM.i18n.setLanguage(v); }, "menu.language");
 }
 

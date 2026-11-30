@@ -369,7 +369,7 @@ function overwriteSettings(newSettings) {
   Object.assign(IBOM.state.settings, newSettings);
   // 取消正在防抖的查找：否则旧查询词会在导入后落到新设置上。
   IBOM.bom.updateRefLookup("");
-  IBOM.i18n.setLanguage(IBOM.state.settings.language || "auto");
+  IBOM.i18n.setLanguage(IBOM.state.settings.language || "system");
   IBOM.storage.write("bomlayout", IBOM.state.settings.bomlayout);
   if (IBOM.state.settings.canvasDir) {
     IBOM.storage.write("canvasDir", IBOM.state.settings.canvasDir);
@@ -455,10 +455,10 @@ function backfillFootprintValues() {
 }
 
 function initDefaults() {
-  // 语言三态：auto（跟随浏览器）/ zh-CN / en；storage 优先，config 仅缺省。
+  // 语言三态：system（跟随浏览器）/ zh-CN / en；storage 优先，config 仅缺省。
   var storedLanguage = IBOM.storage.read("language");
   var languageMode = storedLanguage === null ? config.language : storedLanguage;
-  if (!["auto", "zh-CN", "en"].includes(languageMode)) languageMode = "auto";
+  if (!["system", "zh-CN", "en"].includes(languageMode)) languageMode = "system";
   IBOM.i18n.setLanguage(languageMode);
   IBOM.i18n.watchSystemLanguage();
   IBOM.state.settings.bomlayout = IBOM.storage.read("bomlayout");
@@ -560,10 +560,10 @@ function initDefaults() {
   initBooleanSetting("redrawOnDrag", config.redraw_on_drag, "dragCheckbox", IBOM.render.setRedrawOnDrag);
   initBooleanSetting("highlightRowOnClick", config.highlight_row_on_click, "highlightRowOnClickCheckbox", IBOM.bom.setHighlightRowOnClick);
   initBooleanSetting("autoLocateOnRowClick", config.auto_locate_on_row_click, "autoLocateOnRowClickCheckbox", IBOM.bom.setAutoLocateOnRowClick);
-  // 主题三态：auto（跟随系统，默认）/ light / dark；只认 theme 键。
+  // 主题三态：system（跟随系统，默认）/ light / dark；只认 theme 键。
   var theme = IBOM.storage.read("theme");
-  if (!["auto", "light", "dark"].includes(theme)) theme = config.theme || "auto";
-  if (!["auto", "light", "dark"].includes(theme)) theme = "auto";
+  if (!["system", "light", "dark"].includes(theme)) theme = config.theme || "system";
+  if (!["system", "light", "dark"].includes(theme)) theme = "system";
   IBOM.bom.setTheme(theme);
   // 正常加载路径也要构建三态 Segmented；只放在 overwriteSettings 会导致
   // 设置抽屉里只有空容器，顶栏快捷切换虽可用但抽屉三态按钮缺失。

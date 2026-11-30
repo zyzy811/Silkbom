@@ -36,9 +36,9 @@ pub struct HtmlConfig {
     pub ibom_version: String,
 
     // ---- fork-native defaults: theme / language ----
-    /// `auto` | `light` | `dark`. Replaces upstream `dark_mode` boolean.
+    /// `system` | `light` | `dark`. Replaces upstream `dark_mode` boolean.
     pub theme: String,
-    /// UI language: `auto` | `zh-CN` | `en`. `auto` follows the browser.
+    /// UI language: `system` | `zh-CN` | `en`. `system` follows the browser.
     pub language: String,
 
     // ---- fork-native defaults: BOM layout ----
@@ -99,8 +99,8 @@ impl Default for HtmlConfig {
             // Bundled template is a fork of upstream InteractiveHtmlBom v2.12.
             ibom_version: "(fork v2.12)".to_string(),
 
-            theme: "auto".to_string(),
-            language: "auto".to_string(),
+            theme: "system".to_string(),
+            language: "system".to_string(),
             bom_mode: "ungrouped".to_string(),
             bom_split_ratio: 0.5,
             canvas_split_ratio: 0.5,
@@ -157,7 +157,7 @@ mod tests {
         r#""offset_back_rotation":false,"kicad_text_formatting":true,"#,
         r#""mark_when_checked":"已焊接","source_sha16":"","#,
         r#""fields":["Value","Footprint"],"ibom_version":"(fork v2.12)","#,
-        r#""theme":"auto","language":"auto","#,
+        r#""theme":"system","language":"system","#,
         r#""bom_mode":"ungrouped","bom_split_ratio":0.5,"canvas_split_ratio":0.5,"#,
         r#""group_selects_filtered":false,"exact_ref_mode":false,"#,
         r#""fabrication_text_visible":false,"fabrication_edge_visible":true,"#,

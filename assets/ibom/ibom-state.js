@@ -143,7 +143,7 @@ function silkscreenVisible(value) {
   redrawIfInitDone();
 }
 
-ibomState.ui.themeMediaQuery = null;  // auto 态的系统主题监听（prefers-color-scheme）
+ibomState.ui.themeMediaQuery = null;  // system 态的系统主题监听（prefers-color-scheme）
 
 // 实际应用深浅色（内部）：切 .dark class + 同步 state/按钮 + 重绘。
 function applyDarkMode(dark) {
@@ -160,17 +160,17 @@ function applyDarkMode(dark) {
   }
 }
 
-// 设置主题模式：auto（跟随系统，默认）/ light / dark。
-// auto 态用 matchMedia 监听系统深浅实时跟随；手动指定则退出跟随。
+// 设置主题模式：system（跟随系统，默认）/ light / dark。
+// system 态用 matchMedia 监听系统深浅实时跟随；手动指定则退出跟随。
 function setTheme(mode) {
-  if (!["auto", "light", "dark"].includes(mode)) mode = "auto";
+  if (!["system", "light", "dark"].includes(mode)) mode = "system";
   IBOM.state.settings.themeMode = mode;
   IBOM.storage.write("theme", mode);
   if (ibomState.ui.themeMediaQuery) {
     ibomState.ui.themeMediaQuery.onchange = null;
     ibomState.ui.themeMediaQuery = null;
   }
-  if (mode === "auto") {
+  if (mode === "system") {
     var mq = window.matchMedia("(prefers-color-scheme: dark)");
     ibomState.ui.themeMediaQuery = mq;
     mq.onchange = function (e) { applyDarkMode(e.matches); };
@@ -187,14 +187,14 @@ function toggleTheme() {
 
 // 兼容入口：旧调用 setFollowSystemTheme(true/false) 映射到三态。
 function setFollowSystemTheme(follow) {
-  setTheme(follow ? "auto" : (IBOM.state.settings.darkMode ? "dark" : "light"));
+  setTheme(follow ? "system" : (IBOM.state.settings.darkMode ? "dark" : "light"));
 }
 
 // 三态分段控件选中态同步。
 function syncThemeSeg() {
   var group = document.getElementById("themeSeg");
   if (!group) return;
-  var mode = IBOM.state.settings.themeMode || "auto";
+  var mode = IBOM.state.settings.themeMode || "system";
   for (var btn of group.querySelectorAll(".seg-btn")) {
     var on = btn.dataset.value === mode;
     btn.classList.toggle("seg-active", on);

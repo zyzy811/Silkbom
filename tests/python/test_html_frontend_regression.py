@@ -4,7 +4,7 @@
 串行执行、每个页面只加载一次，共 3 次 load：
   1. silkbom 官方 JSON 链（渲染/设置/BOM/持久化主战场）
   2. silkbom BRD 直通（旁路引脚编号）
-  3. silkbom 全新用户偏好（默认 auto 语言三态）
+  3. silkbom 全新用户偏好（默认 system 语言三态）
 低价值/重复的逐帧波纹、图标尺寸、折叠动画等静态样式断言已移除；
 保留跨数据链一致性、图层显隐、颜色分桶、作用域存储与本次交互改动。
 """
@@ -667,16 +667,17 @@ def language(page):
           f"zh={zh['ref']}/{zh['val']} en={en['ref']}/{en['val']}")
     check(en["lang"] == "en" and en["htmlLang"] == "en" and en["stored"] == "en",
           "language choice persists in state/document/storage", f"en={en}")
-    # auto 三态：清掉 language 键后 setLanguage('auto') 应回到系统语言并持久化 auto。
+    # system 三态：清掉 language 键后 setLanguage('system') 应回到系统语言并持久化 system。
     page.evaluate("localStorage.removeItem(IBOM.storage.prefixFor('language'))")
-    page.evaluate("IBOM.i18n.setLanguage('auto')")
-    auto = page.evaluate("""() => ({lang: IBOM.state.settings.language,
+    page.evaluate("IBOM.i18n.setLanguage('system')")
+    system_mode = page.evaluate("""() => ({lang: IBOM.state.settings.language,
       resolved: IBOM.state.settings.resolvedLanguage,
       sys: IBOM.i18n.systemLanguage(), htmlLang: document.documentElement.lang,
       stored: IBOM.storage.read('language')})""")
-    check(auto["lang"] == "auto" and auto["resolved"] == auto["sys"]
-          and auto["htmlLang"] == auto["sys"] and auto["stored"] == "auto",
-          "auto language follows system and persists as 'auto'", f"auto={auto}")
+    check(system_mode["lang"] == "system" and system_mode["resolved"] == system_mode["sys"]
+          and system_mode["htmlLang"] == system_mode["sys"]
+          and system_mode["stored"] == "system",
+          "system language follows system and persists as 'system'", f"system={system_mode}")
 
 
 def settings_ui(page):
@@ -2253,15 +2254,15 @@ def default_language_tristate(browser):
       fabRender: IBOM.state.settings.renderFabricationText,
       fabChecked: document.getElementById('fabricationTextCheckbox').checked,
       fabStored: IBOM.storage.read('fabricationTextVisible')})""")
-    check(out["lang"] == "auto" and out["htmlLang"] == out["sys"]
-          and out["stored"] == "auto",
-          "language defaults to auto and follows system for fresh users", f"fresh={out}")
+    check(out["lang"] == "system" and out["htmlLang"] == out["sys"]
+          and out["stored"] == "system",
+          "language defaults to system and follows system for fresh users", f"fresh={out}")
     # initBooleanSetting 会把默认值经 makeVisibilitySetter 持久化，故首次打开即写入 "false"；
     # 状态侧只有 renderFabricationText，不存在 fabricationTextVisible 字段。
     check(out["fabRender"] is False and out["fabChecked"] is False
           and out["fabStored"] == "false",
           "fabrication references default off for fresh users", f"fresh={out}")
-    # 三态 Segmented：点击 auto/en/zh-CN 均写 language 键并同步 document.lang。
+    # 三态 Segmented：点击 system/en/zh-CN 均写 language 键并同步 document.lang。
     seg = """v => {
       document.querySelector(`#languageSeg .seg-btn[data-value="${v}"]`).click();
       return {lang: IBOM.state.settings.language,
@@ -2275,21 +2276,21 @@ def default_language_tristate(browser):
     check(zh["lang"] == "zh-CN" and zh["htmlLang"] == "zh-CN"
           and zh["stored"] == "zh-CN",
           "languageSeg zh-CN selection persists", f"zh={zh}")
-    auto = page.evaluate(seg, "auto")
-    check(auto["lang"] == "auto" and auto["htmlLang"] == auto["sys"]
-          and auto["stored"] == "auto",
-          "languageSeg auto selection persists", f"auto={auto}")
+    system_mode = page.evaluate(seg, "system")
+    check(system_mode["lang"] == "system" and system_mode["htmlLang"] == system_mode["sys"]
+          and system_mode["stored"] == "system",
+          "languageSeg system selection persists", f"system={system_mode}")
     # 正常加载路径必须生成主题/语言两组三态 Segmented，不只是空容器。
     tri = page.evaluate("""() => {
       const values = id => [...document.querySelectorAll(`#${id} .seg-btn`)]
         .map(btn => btn.dataset.value);
       return {theme: values('themeSeg'), language: values('languageSeg')};
     }""")
-    check(tri["theme"] == ["auto", "light", "dark"]
-          and tri["language"] == ["auto", "zh-CN", "en"],
+    check(tri["theme"] == ["system", "light", "dark"]
+          and tri["language"] == ["system", "zh-CN", "en"],
           "theme and language segmented controls expose three states",
           f"tri={tri}")
-    # auto 态点击顶栏语言快捷按钮：落到明确语言而不是停在 auto。
+    # system 态点击顶栏语言快捷按钮：落到明确语言而不是停在 system。
     quick = page.evaluate("""() => {
       IBOM.i18n.toggleLanguage();
       return {lang: IBOM.state.settings.language,
@@ -2297,7 +2298,7 @@ def default_language_tristate(browser):
               stored: IBOM.storage.read('language')};
     }""")
     check(quick["lang"] == quick["resolved"] and quick["stored"] == quick["lang"],
-          "quick language toggle leaves auto for an explicit language", f"quick={quick}")
+          "quick language toggle leaves system for an explicit language", f"quick={quick}")
     # official silkbom 无 padmounts：用合成 footprint 验证几何 fallback。
     # 全部位号均为测试内构造，push 后 pop，不绑定真实板号/位号。
     fallback = page.evaluate("""() => {
@@ -2339,7 +2340,7 @@ def default_language_tristate(browser):
               sysDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
               legacy: IBOM.storage.read('darkmode')};
     }""")
-    check(legacy["mode"] == "auto" and legacy["dark"] == legacy["sysDark"]
+    check(legacy["mode"] == "system" and legacy["dark"] == legacy["sysDark"]
           and legacy["legacy"] == "true",
           "legacy darkmode storage key is ignored", f"legacy={legacy}")
     ctx.close()

@@ -228,17 +228,17 @@ impl LayerView {
 #[serde(rename_all = "lowercase")]
 pub enum HtmlTheme {
     #[default]
-    Auto,
+    System,
     Light,
     Dark,
 }
 
 impl HtmlTheme {
-    pub const ALL: [Self; 3] = [Self::Auto, Self::Light, Self::Dark];
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
     pub fn label_key(self) -> &'static str {
         match self {
-            Self::Auto => "settings.html_theme.auto",
+            Self::System => "settings.html_theme.system",
             Self::Light => "settings.html_theme.light",
             Self::Dark => "settings.html_theme.dark",
         }
@@ -250,7 +250,7 @@ impl HtmlTheme {
 
     pub fn as_config(self) -> &'static str {
         match self {
-            Self::Auto => "auto",
+            Self::System => "system",
             Self::Light => "light",
             Self::Dark => "dark",
         }
@@ -262,17 +262,17 @@ impl HtmlTheme {
 #[serde(rename_all = "snake_case")]
 pub enum HtmlLanguage {
     #[default]
-    Auto,
+    System,
     ZhCn,
     En,
 }
 
 impl HtmlLanguage {
-    pub const ALL: [Self; 3] = [Self::Auto, Self::ZhCn, Self::En];
+    pub const ALL: [Self; 3] = [Self::System, Self::ZhCn, Self::En];
 
     pub fn label_key(self) -> &'static str {
         match self {
-            Self::Auto => "settings.html_language.auto",
+            Self::System => "settings.html_language.system",
             Self::ZhCn => "settings.html_language.zh_cn",
             Self::En => "settings.html_language.en",
         }
@@ -284,7 +284,7 @@ impl HtmlLanguage {
 
     pub fn as_config(self) -> &'static str {
         match self {
-            Self::Auto => "auto",
+            Self::System => "system",
             Self::ZhCn => "zh-CN",
             Self::En => "en",
         }
@@ -390,8 +390,8 @@ impl Default for Settings {
             template_dir: None,
             output_dir: None,
             max_workers: 1,
-            html_theme: HtmlTheme::Auto,
-            html_language: HtmlLanguage::Auto,
+            html_theme: HtmlTheme::System,
+            html_language: HtmlLanguage::System,
             show_pads: true,
             show_fabrication: false,
             fabrication_text_visible: false,
@@ -1242,6 +1242,29 @@ impl GuiField {
                 | Self::HtmlFields
         )
     }
+
+    /// 外观与图层卡片中进树形组件的字段。
+    /// 主题、语言与标签比例是平铺设置，不在此列。
+    pub fn is_layer_tree_field(self) -> bool {
+        matches!(
+            self,
+            Self::HtmlShowPads
+                | Self::HtmlShowFabrication
+                | Self::HtmlFabricationTextVisible
+                | Self::HtmlFabricationEdgeVisible
+                | Self::HtmlFabricationGraphicsVisible
+                | Self::HtmlShowSilkscreen
+                | Self::HtmlSilkTextVisible
+                | Self::HtmlSilkGraphicsVisible
+                | Self::HtmlReferencesVisible
+                | Self::HtmlValuesVisible
+                | Self::HtmlPadNumbersVisible
+                | Self::HtmlTextStroke
+                | Self::HtmlTracksVisible
+                | Self::HtmlZonesVisible
+                | Self::HtmlDnpOutline
+        )
+    }
 }
 
 #[cfg(test)]
@@ -1297,5 +1320,23 @@ mod tests {
                 "{field:?} classification mismatch"
             );
         }
+    }
+
+    #[test]
+    fn layer_tree_fields_are_all_visible_switches() {
+        let tree: Vec<_> = GuiField::ALL
+            .into_iter()
+            .filter(|field| field.is_layer_tree_field())
+            .collect();
+        assert_eq!(tree.len(), 15, "layer tree field set changed");
+        assert!(
+            tree.iter().all(|field| !field.shows_reset()),
+            "layer switches must not show a redundant reset button"
+        );
+        assert!(
+            tree.iter()
+                .all(|field| HtmlSection::Appearance.contains(*field)),
+            "layer tree fields must stay in the appearance card"
+        );
     }
 }

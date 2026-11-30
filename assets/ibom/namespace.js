@@ -42,11 +42,11 @@ window.IBOM.i18n = (function () {
         "menu.scope.user": "通",
         "menu.scope.board": "板",
         "menu.colorTheme": "主题",
-        "menu.theme.auto": "自动",
+        "menu.theme.system": "跟随系统",
         "menu.theme.light": "浅色",
         "menu.theme.dark": "深色",
         "menu.language": "语言",
-        "menu.language.auto": "自动",
+        "menu.language.system": "跟随系统",
         "menu.language.zh_cn": "简体中文",
         "menu.language.en": "English",
         "menu.settings": "设置",
@@ -281,11 +281,11 @@ window.IBOM.i18n = (function () {
         "menu.scope.user": "U",
         "menu.scope.board": "B",
         "menu.colorTheme": "Theme",
-        "menu.theme.auto": "Auto",
+        "menu.theme.system": "System",
         "menu.theme.light": "Light",
         "menu.theme.dark": "Dark",
         "menu.language": "Language",
-        "menu.language.auto": "Auto",
+        "menu.language.system": "System",
         "menu.language.zh_cn": "简体中文",
         "menu.language.en": "English",
         "menu.settings": "Settings",
@@ -557,13 +557,13 @@ window.IBOM.i18n = (function () {
     updateHighlightRowLabel();
   }
 
-  // 三态：auto（跟随浏览器）/ zh-CN / en。storage 存模式；current()
+  // 三态：system（跟随浏览器）/ zh-CN / en。storage 存模式；current()
   // 解析为实际语言，供 BOM 字段与 DOM 文案使用。
   function setLanguage(mode) {
-    if (mode !== "auto" && !isSupported(mode)) mode = "auto";
-    var resolved = mode === "auto" ? systemLanguage() : mode;
-    // 同模式短路：initDefaults 首次会以默认 auto 再走一遍，跳过无意义的
-    // applyToDom；但仍需落盘，fresh 用户 storage 中也要明确记录 auto。
+    if (mode !== "system" && !isSupported(mode)) mode = "system";
+    var resolved = mode === "system" ? systemLanguage() : mode;
+    // 同模式短路：initDefaults 首次会以默认 system 再走一遍，跳过无意义的
+    // applyToDom；但仍需落盘，fresh 用户 storage 中也要明确记录 system。
     if (IBOM.state.settings.language === mode
         && IBOM.state.settings.resolvedLanguage === resolved) {
       document.documentElement.lang = resolved;
@@ -604,14 +604,14 @@ window.IBOM.i18n = (function () {
 
   // 兼容入口：旧调用 setFollowSystemLanguage(true/false) 映射到三态。
   function setFollowSystemLanguage(follow) {
-    setLanguage(follow === true || follow === "true" || follow === "on" ? "auto" : current());
+    setLanguage(follow === true || follow === "true" || follow === "on" ? "system" : current());
   }
 
   // 三态分段控件选中态同步。
   function syncLanguageSeg() {
     var group = document.getElementById("languageSeg");
     if (!group) return;
-    var mode = IBOM.state.settings.language || "auto";
+    var mode = IBOM.state.settings.language || "system";
     for (var btn of group.querySelectorAll(".seg-btn")) {
       var on = btn.dataset.value === mode;
       btn.classList.toggle("seg-active", on);
@@ -625,11 +625,11 @@ window.IBOM.i18n = (function () {
   function watchSystemLanguage() {
     if (!window.addEventListener) return;
     window.addEventListener("languagechange", function () {
-      if (IBOM.state.settings.language === "auto") setLanguage("auto");
+      if (IBOM.state.settings.language === "system") setLanguage("system");
     });
   }
 
-  // 顶栏语言胶囊按钮：zh-CN/en 间切换。auto 态点击落到明确语言。
+  // 顶栏语言胶囊按钮：zh-CN/en 间切换。system 态点击落到明确语言。
   function toggleLanguage() {
     setLanguage(current() === "zh-CN" ? "en" : "zh-CN");
   }
@@ -830,8 +830,8 @@ window.IBOM.state = {
     checkboxes: [],
     checkboxStoredRefs: {},
     darkMode: false,
-    themeMode: "auto",
-    language: "auto",
+    themeMode: "system",
+    language: "system",
     resolvedLanguage: "zh-CN",
     highlightpin1: "none",
     highlightRowOnClick: true,

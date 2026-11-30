@@ -75,8 +75,8 @@ mod tests {
     #[test]
     fn every_enum_label_key_exists_in_both_locales() {
         use crate::settings::{
-            BomView, GuiField, HtmlSection, LayerView, LocaleChoice, Pin1Highlight, SettingsGroup,
-            ThemeChoice,
+            BomView, GuiField, HtmlLanguage, HtmlSection, HtmlTheme, LayerView, LocaleChoice,
+            Pin1Highlight, SettingsGroup, ThemeChoice,
         };
         use crate::theme::AccentChoice;
 
@@ -88,7 +88,16 @@ mod tests {
         keys.extend(LayerView::ALL.map(LayerView::label_key));
         keys.extend(SettingsGroup::ALL.map(SettingsGroup::label_key));
         keys.extend(HtmlSection::ALL.map(HtmlSection::label_key));
+        keys.extend(HtmlTheme::ALL.map(HtmlTheme::label_key));
+        keys.extend(HtmlLanguage::ALL.map(HtmlLanguage::label_key));
         keys.extend(GuiField::ALL.map(GuiField::label_key));
+        keys.extend([
+            "settings.tree.layers",
+            "settings.tree.fabrication",
+            "settings.tree.silkscreen",
+            "settings.tree.component_text",
+            "settings.tree.tracks_zones",
+        ]);
         keys.extend(AccentChoice::ALL.map(AccentChoice::label_key));
         // Custom 携带颜色值，不能放进 ALL；单独锁住它的字典 key。
         keys.push("accent.custom");

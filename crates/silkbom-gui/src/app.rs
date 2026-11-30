@@ -531,15 +531,19 @@ impl SilkbomApp {
                 .into_iter()
                 .filter(|field| field.group() == group),
             ui,
+            false,
         );
     }
 
     /// HTML 参数页的分组卡片。
     pub fn html_fields_ui(&mut self, section: HtmlSection, ui: &mut Ui) {
-        let fields = GuiField::ALL
-            .into_iter()
-            .filter(move |field| field.group() == SettingsGroup::Html && section.contains(*field));
-        self.render_fields(&section.label(), fields, ui);
+        let tree = section == HtmlSection::Appearance;
+        let fields = GuiField::ALL.into_iter().filter(move |field| {
+            field.group() == SettingsGroup::Html
+                && section.contains(*field)
+                && !(tree && field.is_layer_tree_field())
+        });
+        self.render_fields(&section.label(), fields, ui, tree);
     }
 
     fn render_fields(
@@ -547,6 +551,7 @@ impl SilkbomApp {
         heading: &str,
         fields: impl Iterator<Item = GuiField>,
         ui: &mut Ui,
+        layer_tree: bool,
     ) {
         let running = self.is_running();
         // 列表字段先编辑副本，点“应用”才写回 Settings；运行期快照不受影响。
@@ -1015,9 +1020,110 @@ impl SilkbomApp {
                         }
                     });
                 }
+                if layer_tree {
+                    ui.add_space(SPACE_1);
+                    self.render_layer_tree(ui);
+                }
             });
         self.fields_draft = fields_draft;
         self.checkboxes_draft = checkboxes_draft;
+    }
+
+    /// 外观卡片里的图层树。用 egui 原生 CollapsingHeader 表达父子关系，
+    /// 只消费图层开关字段；主题、语言与比例仍由 render_fields 平铺渲染。
+    fn render_layer_tree(&mut self, ui: &mut Ui) {
+        egui::CollapsingHeader::new(tr("settings.tree.layers"))
+            .id_salt("html-layer-tree")
+            .default_open(true)
+            .show(ui, |ui| {
+                self.layer_switch_ui(GuiField::HtmlShowPads, ui, 1);
+
+                egui::CollapsingHeader::new(tr("settings.tree.fabrication"))
+                    .id_salt("html-layer-fabrication")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        self.layer_switch_ui(GuiField::HtmlShowFabrication, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlFabricationTextVisible, ui, 3);
+                        self.layer_switch_ui(GuiField::HtmlFabricationEdgeVisible, ui, 3);
+                        self.layer_switch_ui(GuiField::HtmlFabricationGraphicsVisible, ui, 3);
+                    });
+
+                egui::CollapsingHeader::new(tr("settings.tree.silkscreen"))
+                    .id_salt("html-layer-silkscreen")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        self.layer_switch_ui(GuiField::HtmlShowSilkscreen, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlSilkTextVisible, ui, 3);
+                        self.layer_switch_ui(GuiField::HtmlSilkGraphicsVisible, ui, 3);
+                    });
+
+                egui::CollapsingHeader::new(tr("settings.tree.component_text"))
+                    .id_salt("html-layer-component-text")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        self.layer_switch_ui(GuiField::HtmlReferencesVisible, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlValuesVisible, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlPadNumbersVisible, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlTextStroke, ui, 2);
+                    });
+
+                egui::CollapsingHeader::new(tr("settings.tree.tracks_zones"))
+                    .id_salt("html-layer-tracks-zones")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        self.layer_switch_ui(GuiField::HtmlTracksVisible, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlZonesVisible, ui, 2);
+                        self.layer_switch_ui(GuiField::HtmlDnpOutline, ui, 2);
+                    });
+            });
+    }
+
+    /// 树节点中的单一开关行：缩进 + 字段标签 + Switch，无恢复按钮。
+    fn layer_switch_ui(&mut self, field: GuiField, ui: &mut Ui, depth: usize) {
+        ui.horizontal(|ui| {
+            ui.take_available_width();
+            let indent = SPACE_2 * depth as f32;
+            ui.add_space(indent);
+            left_sized(
+                ui,
+                Vec2::new(FIELD_LABEL_WIDTH - indent, FIELD_ROW_HEIGHT),
+                egui::Label::new(field.label()).truncate(),
+            );
+            ui.add_space(SPACE_2);
+            let control_width = ui.available_width().clamp(80.0, FIELD_CONTROL_MAX_WIDTH);
+            ui.allocate_ui_with_layout(
+                Vec2::new(control_width, FIELD_ROW_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.take_available_width();
+                    let target = self.layer_bool_mut(field);
+                    ui.add(elegance::Switch::new(target, tr("common.enable")).hide_label());
+                },
+            );
+        });
+    }
+
+    fn layer_bool_mut(&mut self, field: GuiField) -> &mut bool {
+        match field {
+            GuiField::HtmlShowPads => &mut self.settings.show_pads,
+            GuiField::HtmlShowFabrication => &mut self.settings.show_fabrication,
+            GuiField::HtmlFabricationTextVisible => &mut self.settings.fabrication_text_visible,
+            GuiField::HtmlFabricationEdgeVisible => &mut self.settings.fabrication_edge_visible,
+            GuiField::HtmlFabricationGraphicsVisible => {
+                &mut self.settings.fabrication_graphics_visible
+            }
+            GuiField::HtmlShowSilkscreen => &mut self.settings.show_silkscreen,
+            GuiField::HtmlSilkTextVisible => &mut self.settings.silk_text_visible,
+            GuiField::HtmlSilkGraphicsVisible => &mut self.settings.silk_graphics_visible,
+            GuiField::HtmlReferencesVisible => &mut self.settings.references_visible,
+            GuiField::HtmlValuesVisible => &mut self.settings.values_visible,
+            GuiField::HtmlPadNumbersVisible => &mut self.settings.pad_numbers_visible,
+            GuiField::HtmlTextStroke => &mut self.settings.text_stroke,
+            GuiField::HtmlTracksVisible => &mut self.settings.tracks_visible,
+            GuiField::HtmlZonesVisible => &mut self.settings.zones_visible,
+            GuiField::HtmlDnpOutline => &mut self.settings.dnp_outline,
+            _ => unreachable!("non-layer field in layer tree: {field:?}"),
+        }
     }
 
     pub fn clear_queue(&mut self) {
@@ -1839,7 +1945,7 @@ mod tests {
         ] {
             let mut height = 0.0;
             egui::__run_test_ui(|ui| {
-                app.render_fields("height", std::iter::once(field), ui);
+                app.render_fields("height", std::iter::once(field), ui, false);
                 height = ui.min_size().y;
             });
             heights.push(height);
