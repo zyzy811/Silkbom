@@ -1,0 +1,12 @@
+{
+  "name": "silkbom-js-tests",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:js": "node --test tests/js/unit/*.test.js"
+  },
+  "devDependencies": {
+    "acorn": "^8.19.0"
+  }
+}

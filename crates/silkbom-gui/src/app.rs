@@ -1,0 +1,2123 @@
+//! eframe 主界面：输入、转换、任务表、日志与设置。
+//!
+//! 运行期参数在转换开始时快照给 Runner；设置面板在任务执行期间只读。
+//! 主题只作用于 egui 自身，不进入 `HtmlConfig`。
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, Sender};
+use eframe::{App, CreationContext, Frame, Storage};
+use egui::{
+    Align, Color32, Context, CornerRadius, Id, Layout, Rect, Response, RichText, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
+};
+use elegance::{
+    Accent, Badge, BadgeTone, Button, ButtonSize, Modal, ProgressBar, SegmentedControl, Toast,
+    Toasts,
+};
+use log::Level;
+use rust_i18n::t;
+use silkbom::format::OutputUnit;
+use silkbom::pipeline::{Event, Stage};
+use silkbom::probe::{inspect, BoardFormat, BrdInspection};
+
+use crate::core::{format_elapsed, ConvertOptions, JobId, JobState, LogRecord, Runner, UiMessage};
+use crate::i18n::tr;
+use crate::settings::{
+    format_list, parse_list, BomView, GuiField, HtmlSection, LayerView, LocaleChoice,
+    Pin1Highlight, Settings, SettingsGroup, ThemeChoice, BOARD_ROTATION_MAX_DEG,
+    BOARD_ROTATION_STEP_DEG,
+};
+use crate::theme::{
+    current, icon, AccentChoice, EMPTY_STATE_ICON_SIZE, FIELD_APPLY_SLOT, FIELD_CONTROL_MAX_WIDTH,
+    FIELD_LABEL_WIDTH, FIELD_PATH_BUTTONS_WIDTH, FIELD_RESET_BUTTON_WIDTH, FIELD_ROW_HEIGHT,
+    FONT_BODY, FONT_MONO, FONT_SMALL, LOG_MAX_HEIGHT, LOG_MIN_HEIGHT, LOG_RAIL_WIDTH,
+    META_TYPE_WIDTH, META_UNIT_WIDTH, META_VERSION_WIDTH, QUEUE_ACTION_SLOT, QUEUE_REMOVE_SLOT,
+    RADIUS_MD, SEGMENT_CONTROL_WIDTH, SLIDER_ROW_HEIGHT, SPACE_1, SPACE_2,
+};
+use crate::widgets::{inline_select, outline_press_feedback};
+
+#[path = "ui/mod.rs"]
+mod ui;
+
+const MAX_STATE_PER_FRAME: usize = 256;
+const MAX_LOG_PER_FRAME: usize = 256;
+const LOG_HISTORY_CAP: usize = 5000;
+const LOG_RENDER_LIMIT: usize = 200;
+const CANCEL_DEBOUNCE: Duration = Duration::from_millis(500);
+const REPAINT_INTERVAL: Duration = Duration::from_millis(100);
+
+/// 单位下拉文案，与 CLI 的 `--unit auto|mm|mil` 一致。
+fn unit_label(unit: OutputUnit) -> String {
+    let key = match unit {
+        OutputUnit::Auto => "app.unit_auto",
+        OutputUnit::Mm => "app.unit_mm",
+        OutputUnit::Mil => "app.unit_mil",
+    };
+    tr(key)
+}
+/// 再次开始时默认只处理未完成项：成功项跳过，失败/取消/排队项可重试。
+fn pending_inputs(inputs: &[PathBuf], jobs: &HashMap<JobId, JobView>) -> Vec<PathBuf> {
+    inputs
+        .iter()
+        .filter(|path| {
+            !jobs.values().any(|job| {
+                job.input.as_path() == path.as_path()
+                    && matches!(job.state, JobState::Succeeded { .. })
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// 核心用 language-neutral 的 `unknown`；GUI 统一显示为「未知」并弱化处理。
+fn meta_text(value: &str) -> RichText {
+    if value == "unknown" {
+        RichText::new(tr("common.unknown")).weak()
+    } else {
+        RichText::new(value.to_owned())
+    }
+}
+
+/// 选项卡统一固定尺寸：选中项变化不重排，避免点击后整行高度跳动。
+fn segmented<'a>(
+    ui: &mut Ui,
+    id: &'static str,
+    selected: &'a mut usize,
+    labels: &[String],
+) -> Response {
+    ui.add_sized(
+        [SEGMENT_CONTROL_WIDTH, FIELD_ROW_HEIGHT],
+        SegmentedControl::new(selected, labels.iter().cloned()).id_salt(id),
+    )
+}
+
+/// 主题色预设色块：圆角正方形（Ant ColorPicker 口径），选中项加粗描边；不引入下拉框层级。
+fn color_swatch(ui: &mut Ui, id: &str, color: Color32, selected: bool, label: &str) -> bool {
+    let size = Vec2::splat(24.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, Id::unique(id), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let radius = CornerRadius::same(RADIUS_MD as u8);
+        ui.painter().rect_filled(rect, radius, color);
+        let stroke = if selected || response.hovered() {
+            Stroke::new(2.0, ui.visuals().strong_text_color())
+        } else {
+            Stroke::new(1.0, ui.visuals().widgets.inactive.bg_stroke.color)
+        };
+        ui.painter()
+            .rect_stroke(rect, radius, stroke, StrokeKind::Middle);
+    }
+    response.on_hover_text(label).clicked()
+}
+
+/// 固定尺寸但按左边缘放置控件。
+///
+/// `Ui::add_sized` 内部用 `centered_and_justified`，短文本会在固定槽里居中；
+/// 字段标签与路径文本必须贴同一条左基线，因此改用左对齐布局分配同样的尺寸。
+fn left_sized(ui: &mut Ui, size: Vec2, widget: impl egui::Widget) -> Response {
+    // 横向贴左槽边、纵向按行中线居中；Align::LEFT 在横排里等价于顶部对齐，
+    // 会让标题与 30px 高的下拉框呈现"上对齐"错觉。
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        // 不占满槽宽时，父布局只按文本实际宽度推进光标，后续列会向前挤。
+        ui.take_available_width();
+        ui.add(widget)
+    })
+    .inner
+}
+
+/// 可操作的空状态：装饰图标 + 主文案（加粗）+ 下一步副文案。
+/// `framed` 时额外画淡色圆角框，表达「可放置文件的区域」。
+fn empty_state_ui(
+    ui: &mut Ui,
+    palette: &crate::theme::Palette,
+    glyph: char,
+    title: &str,
+    sub: &str,
+    framed: bool,
+) {
+    let height = if framed { 88.0 } else { 68.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    if framed {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(RADIUS_MD as u8),
+            Stroke::new(1.0, palette.divider),
+            StrokeKind::Inside,
+        );
+    }
+    // 内容画在预留 rect 内部，垂直居中；不要在 rect 之后另起布局。
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    child.vertical_centered(|ui| {
+        ui.add(egui::Label::new(
+            RichText::new(glyph.to_string())
+                .size(EMPTY_STATE_ICON_SIZE)
+                .color(palette.text_faint),
+        ));
+        ui.add(egui::Label::new(
+            RichText::new(title)
+                .size(FONT_BODY)
+                .strong()
+                .color(palette.text),
+        ));
+        ui.add(egui::Label::new(
+            RichText::new(sub)
+                .size(FONT_SMALL)
+                .color(palette.text_muted),
+        ));
+    });
+}
+
+/// 日志导轨竖线端点：从图标底部贯穿到内容底部；内容比图标矮时不倒挂。
+fn log_rail_segment(rail: egui::Rect, content_bottom: f32) -> [egui::Pos2; 2] {
+    let x = rail.center().x;
+    let bottom = content_bottom.max(rail.bottom());
+    [egui::pos2(x, rail.bottom()), egui::pos2(x, bottom)]
+}
+
+// 两个 Card 共用父 scope_id，ScrollArea 默认 id_salt 相同会共享滚动状态，
+// 日志区 stick_to_bottom 会把队列区一起拉到底部。显式区分。
+const QUEUE_SCROLL_ID: &str = "silkbom-queue-scroll";
+const LOGS_SCROLL_ID: &str = "silkbom-logs-scroll";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LogFilter {
+    All,
+    WarningsAndErrors,
+}
+
+impl LogFilter {
+    fn accepts(self, record: &LogRecord) -> bool {
+        match self {
+            Self::All => true,
+            Self::WarningsAndErrors => matches!(record.level, Level::Warn | Level::Error),
+        }
+    }
+}
+
+/// 关窗事件如何处置。我们的 `ViewportCommand::Close` 下一帧会被 egui 回送成
+/// `close_requested()`；已决定退出时必须放行，否则会自己取消自己的关闭请求。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CloseAction {
+    Accept,
+    CancelForConfirm,
+    IgnoreOwnClose,
+}
+
+fn close_action(closing: bool, running: bool) -> CloseAction {
+    if closing {
+        CloseAction::IgnoreOwnClose
+    } else if running {
+        CloseAction::CancelForConfirm
+    } else {
+        CloseAction::Accept
+    }
+}
+
+#[derive(Debug, Clone)]
+struct JobView {
+    input: PathBuf,
+    state: JobState,
+    stage: Option<Stage>,
+}
+
+struct OverwritePrompt {
+    inputs: Vec<PathBuf>,
+    outputs: Vec<PathBuf>,
+    /// 触发校验时的选项快照；确认时必须复用，否则弹窗期间改设置会绕过覆盖检测。
+    options: ConvertOptions,
+}
+
+/// 已有成功任务时再次点击开始：让用户选「跳过已完成」还是「重新转换全部」。
+struct ReconvertPrompt {
+    inputs: Vec<PathBuf>,
+    options: ConvertOptions,
+    done: usize,
+}
+
+/// 待展示的 Toast。终态与错误先入队，在 `ui()` 末尾统一投递，避免借 `Ui` 跨帧持有。
+struct Notice {
+    title: String,
+    description: String,
+    tone: BadgeTone,
+}
+
+/// egui 应用状态。`new` 只预填存在的 `.brd`，不自动开始转换。
+pub struct SilkbomApp {
+    page: ui::Page,
+    /// 左导航展开态；纯视图状态，不写入应用配置。
+    nav_expanded: bool,
+    settings: Settings,
+    log_rx: Receiver<LogRecord>,
+    log_tx: Sender<LogRecord>,
+    runner: Option<Runner>,
+    state_rx: Option<Receiver<UiMessage>>,
+    inputs: Vec<PathBuf>,
+    /// 入列时只读头部得到的展示元信息；键与 `inputs` 一一对应。
+    infos: HashMap<PathBuf, BrdInspection>,
+    jobs: HashMap<JobId, JobView>,
+    logs: VecDeque<LogRecord>,
+    log_filter: LogFilter,
+    last_error: Option<String>,
+    cancel_message: Option<String>,
+    last_cancel_click: Option<Instant>,
+    close_confirm: bool,
+    closing: bool,
+    close_cmd_sent: bool,
+    overwrite: Option<OverwritePrompt>,
+    reconvert: Option<ReconvertPrompt>,
+    notices: VecDeque<Notice>,
+    /// 列表字段的编辑副本：只有点“应用”才写回 Settings。
+    fields_draft: String,
+    checkboxes_draft: String,
+}
+
+impl SilkbomApp {
+    pub fn new(
+        cc: &CreationContext<'_>,
+        log_rx: Receiver<LogRecord>,
+        log_tx: Sender<LogRecord>,
+        argv_paths: Vec<PathBuf>,
+    ) -> Self {
+        let settings = cc.storage.map(Settings::load).unwrap_or_default();
+        crate::i18n::set_locale(&settings.locale.locale());
+        let fields_draft = format_list(&settings.fields);
+        let checkboxes_draft = format_list(&settings.checkboxes);
+        let inputs: Vec<PathBuf> = argv_paths
+            .into_iter()
+            .filter(|path| is_brd(path) && path.is_file())
+            .collect();
+        let infos = inputs
+            .iter()
+            .map(|path| (path.clone(), inspect(path)))
+            .collect();
+        Self {
+            page: ui::Page::default(),
+            nav_expanded: true,
+            settings,
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs,
+            infos,
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft,
+            checkboxes_draft,
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.runner
+            .as_ref()
+            .is_some_and(|runner| runner.active_count() > 0)
+    }
+
+    fn apply_state(&mut self, message: UiMessage) {
+        match message {
+            UiMessage::Added(id, path) => {
+                self.jobs.insert(
+                    id,
+                    JobView {
+                        input: path,
+                        state: JobState::Queued,
+                        stage: None,
+                    },
+                );
+            }
+            UiMessage::Progress(id, event) => {
+                if let (Some(job), Event::Started(stage)) = (self.jobs.get_mut(&id), event) {
+                    job.stage = Some(stage);
+                }
+            }
+            UiMessage::State(id, state) => {
+                if let Some(job) = self.jobs.get_mut(&id) {
+                    if let JobState::Running { stage } = &state {
+                        job.stage = *stage;
+                    }
+                    let name = job
+                        .input
+                        .file_name()
+                        .map(|value| value.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| job.input.to_string_lossy().into_owned());
+                    match &state {
+                        JobState::Succeeded { output, .. } => self.notices.push_back(Notice {
+                            title: t!("app.convert_done", name = name).to_string(),
+                            description: output.to_string_lossy().into_owned(),
+                            tone: BadgeTone::Ok,
+                        }),
+                        JobState::Failed { message } => self.notices.push_back(Notice {
+                            title: t!("app.convert_failed", name = name).to_string(),
+                            description: message.clone(),
+                            tone: BadgeTone::Danger,
+                        }),
+                        JobState::Cancelled { stage } => {
+                            let stage_text = stage_label(*stage);
+                            self.notices.push_back(Notice {
+                                title: t!("app.job_cancelled", name = name).to_string(),
+                                description: t!("app.cancelled_short", stage = stage_text)
+                                    .to_string(),
+                                tone: BadgeTone::Warning,
+                            });
+                        }
+                        JobState::Queued | JobState::Running { .. } => {}
+                    }
+                    job.state = state;
+                }
+            }
+            UiMessage::FinishedAll => {
+                // 任务结束后设置恢复可编辑；runner 保留至下次转换时被替换。
+            }
+        }
+    }
+
+    fn snapshot_options(&self) -> ConvertOptions {
+        ConvertOptions {
+            template_dir: self.settings.template_dir.clone(),
+            output_dir: self.settings.output_dir.clone(),
+            max_workers: self.settings.max_workers,
+            output_unit: self.settings.unit,
+            html_config: self.settings.html_config(),
+        }
+    }
+
+    fn start_conversion(&mut self) {
+        if self.inputs.is_empty() {
+            self.note_error(tr("app.add_brd_first"));
+            return;
+        }
+        let options = self.snapshot_options();
+        let done = self.inputs.len() - pending_inputs(&self.inputs, &self.jobs).len();
+        if done > 0 {
+            // 批处理类工具的常见做法：默认跳过已完成，仍允许显式全量重跑。
+            self.reconvert = Some(ReconvertPrompt {
+                inputs: self.inputs.clone(),
+                options,
+                done,
+            });
+            return;
+        }
+        self.prepare_launch(options, self.inputs.clone());
+    }
+
+    /// 覆盖预检与实际写入共用同一批输入；空批次只提示不启动 runner。
+    fn prepare_launch(&mut self, options: ConvertOptions, inputs: Vec<PathBuf>) {
+        if inputs.is_empty() {
+            self.notices.push_back(Notice {
+                title: tr("app.no_duplicate"),
+                description: tr("app.no_duplicate_detail"),
+                tone: BadgeTone::Warning,
+            });
+            return;
+        }
+        let outputs: Vec<PathBuf> = inputs
+            .iter()
+            .map(|input| ConvertOptions::output_path_for(input, options.output_dir.as_deref()))
+            .collect();
+        match probe_outputs(&outputs) {
+            Ok(existing) if existing.is_empty() => self.launch(options, &inputs),
+            Ok(existing) => {
+                self.overwrite = Some(OverwritePrompt {
+                    inputs,
+                    outputs: existing,
+                    options,
+                });
+            }
+            Err(message) => self.note_error(message),
+        }
+    }
+
+    fn launch(&mut self, options: ConvertOptions, inputs: &[PathBuf]) {
+        let runner = match Runner::with_log_sender(options, self.log_tx.clone()) {
+            Ok(runner) => runner,
+            Err(error) => {
+                self.note_error(t!("app.launch_failed", error = error).to_string());
+                return;
+            }
+        };
+        self.state_rx = Some(runner.state_rx());
+        runner.enqueue(inputs.iter().cloned());
+        self.runner = Some(runner);
+        self.last_error = None;
+    }
+
+    fn request_cancel(&mut self) {
+        let now = Instant::now();
+        if self
+            .last_cancel_click
+            .is_some_and(|last| now.duration_since(last) < CANCEL_DEBOUNCE)
+        {
+            return;
+        }
+        self.last_cancel_click = Some(now);
+        if let Some(runner) = &self.runner {
+            runner.cancel_all();
+        }
+        self.cancel_message = Some(tr("app.cancel_message"));
+    }
+
+    fn note_invalid(&mut self, invalid: &[PathBuf]) {
+        if invalid.is_empty() {
+            return;
+        }
+        let names: Vec<String> = invalid
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        self.note_error(t!("app.ignored_non_brd", names = names.join("、")).to_string());
+    }
+
+    fn note_error(&mut self, message: String) {
+        self.notices.push_back(Notice {
+            title: message.clone(),
+            description: String::new(),
+            tone: BadgeTone::Danger,
+        });
+        self.last_error = Some(message);
+    }
+
+    fn add_paths(&mut self, paths: Vec<PathBuf>) {
+        for path in paths {
+            if is_brd(&path) && !self.inputs.contains(&path) {
+                // 1 KiB 头部读取，不入队也要立刻能显示三列。
+                self.infos.insert(path.clone(), inspect(&path));
+                self.inputs.push(path);
+            }
+        }
+    }
+
+    fn handle_drops(&mut self, ctx: &Context) {
+        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        let (valid, invalid) =
+            filter_brd(dropped.into_iter().map(|file| file.path().to_path_buf()));
+        self.add_paths(valid);
+        self.note_invalid(&invalid);
+    }
+
+    fn open_path(&mut self, path: &Path) {
+        if let Err(error) = open_in_shell(path) {
+            self.note_error(
+                t!(
+                    "app.open_failed",
+                    path = path.display().to_string(),
+                    error = error
+                )
+                .to_string(),
+            );
+        }
+    }
+
+    /// 首页的「转换选项」卡片。
+    pub fn fields_ui(&mut self, group: SettingsGroup, ui: &mut Ui) {
+        self.render_fields(
+            &group.label(),
+            GuiField::ALL
+                .into_iter()
+                .filter(|field| field.group() == group),
+            ui,
+        );
+    }
+
+    /// HTML 参数页的分组卡片。
+    pub fn html_fields_ui(&mut self, section: HtmlSection, ui: &mut Ui) {
+        let fields = GuiField::ALL
+            .into_iter()
+            .filter(move |field| field.group() == SettingsGroup::Html && section.contains(*field));
+        self.render_fields(&section.label(), fields, ui);
+    }
+
+    fn render_fields(
+        &mut self,
+        heading: &str,
+        fields: impl Iterator<Item = GuiField>,
+        ui: &mut Ui,
+    ) {
+        let running = self.is_running();
+        // 列表字段先编辑副本，点“应用”才写回 Settings；运行期快照不受影响。
+        let mut fields_draft = std::mem::take(&mut self.fields_draft);
+        let mut checkboxes_draft = std::mem::take(&mut self.checkboxes_draft);
+
+        elegance::Card::new()
+            .heading(heading.to_owned())
+            .show(ui, |ui| {
+                // Card 背景按内容收缩；强制占满当前列，与 HTML 参数页/设置页平铺一致。
+                ui.take_available_width();
+                // 统一行高：horizontal 的初始高度取 interact_size.y，避免各行
+                // 被不同控件（Select/Switch/文本框）撑成不同高度。
+                ui.spacing_mut().interact_size.y = FIELD_ROW_HEIGHT;
+                if running {
+                    ui.disable();
+                }
+                for field in fields {
+                    ui.horizontal(|ui| {
+                        ui.take_available_width();
+                        // 字段标签降为常规字重，让 16px 卡片标题成为唯一加粗层级。
+                        left_sized(
+                            ui,
+                            Vec2::new(FIELD_LABEL_WIDTH, FIELD_ROW_HEIGHT),
+                            egui::Label::new(egui::RichText::new(field.label())).truncate(),
+                        );
+                        ui.add_space(SPACE_2);
+                        let row_height = FIELD_ROW_HEIGHT;
+                        // 恢复按钮紧贴控件右侧，只有显示它的行才预留自身宽度 + 间距。
+                        // 不显示的行控件用满可用宽度（仍受 FIELD_CONTROL_MAX_WIDTH 上限）。
+                        let reset_reserve = if field.shows_reset() {
+                            FIELD_RESET_BUTTON_WIDTH + SPACE_2
+                        } else {
+                            0.0
+                        };
+                        let control_width = (ui.available_width() - reset_reserve)
+                            .clamp(80.0, FIELD_CONTROL_MAX_WIDTH);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(control_width, row_height),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.take_available_width();
+                                match field {
+                                    GuiField::Theme => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.theme,
+                                            ThemeChoice::ALL.map(|c| (c, c.label())),
+                                        );
+                                    }
+                                    GuiField::Locale => {
+                                        let mut selected = self.settings.locale;
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut selected,
+                                            LocaleChoice::ALL.map(|c| (c, c.label())),
+                                        );
+                                        if selected != self.settings.locale {
+                                            self.settings.locale = selected;
+                                            crate::i18n::set_locale(&selected.locale());
+                                            ui.ctx().request_repaint();
+                                        }
+                                    }
+                                    GuiField::Accent => {
+                                        // 首位是「自定义」：色块 + 色值触发取色器；
+                                        // 后面是预设色块，点击即把颜色写到这里。
+                                        let mut edited = self.settings.accent.color();
+                                        crate::color_picker::portrait_color_picker(
+                                            ui,
+                                            "gui-accent",
+                                            &mut edited,
+                                        );
+                                        if edited != self.settings.accent.color() {
+                                            self.settings.accent = AccentChoice::Custom(edited);
+                                        }
+                                        ui.add_space(SPACE_2);
+                                        for (index, choice) in
+                                            AccentChoice::ALL.into_iter().enumerate()
+                                        {
+                                            let id = format!("gui-accent-{index}");
+                                            if color_swatch(
+                                                ui,
+                                                &id,
+                                                choice.color(),
+                                                self.settings.accent == choice,
+                                                &choice.label(),
+                                            ) {
+                                                self.settings.accent = choice;
+                                            }
+                                            if index + 1 < AccentChoice::ALL.len() {
+                                                ui.add_space(SPACE_1);
+                                            }
+                                        }
+                                    }
+                                    GuiField::Unit => {
+                                        // 行内 Select 统一走 helper：按最宽选项自适应、
+                                        // 有统一最小宽度，并锁 Medium 档行高。
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.unit,
+                                            OutputUnit::ALL.map(|u| (u, unit_label(u))),
+                                        );
+                                    }
+                                    GuiField::TemplateDir => {
+                                        let shown = self
+                                            .settings
+                                            .template_dir
+                                            .as_ref()
+                                            .map(|path| path.to_string_lossy().into_owned())
+                                            .unwrap_or_else(|| tr("common.builtin_template"));
+                                        let path_width =
+                                            (control_width - FIELD_PATH_BUTTONS_WIDTH).max(64.0);
+                                        left_sized(
+                                            ui,
+                                            Vec2::new(path_width, row_height),
+                                            egui::Label::new(shown).truncate(),
+                                        );
+                                        let dir_button = ui.add(
+                                            Button::icon(icon::PICK_FILES, tr("common.select_dir"))
+                                                .size(ButtonSize::Small)
+                                                .outline(),
+                                        );
+                                        outline_press_feedback(
+                                            ui,
+                                            &dir_button,
+                                            self.settings.accent,
+                                        );
+                                        if dir_button.clicked() {
+                                            if let Some(dir) = rfd::FileDialog::new().pick_folder()
+                                            {
+                                                self.settings.template_dir = Some(dir);
+                                            }
+                                        }
+                                    }
+                                    GuiField::OutputDir => {
+                                        // None 就是「自动」：输出到输入同目录；恢复默认按钮负责回到该档。
+                                        let shown = self
+                                            .settings
+                                            .output_dir
+                                            .as_ref()
+                                            .map(|path| path.to_string_lossy().into_owned())
+                                            .unwrap_or_else(|| tr("common.auto_output_dir"));
+                                        let path_width =
+                                            (control_width - FIELD_PATH_BUTTONS_WIDTH).max(64.0);
+                                        left_sized(
+                                            ui,
+                                            Vec2::new(path_width, row_height),
+                                            egui::Label::new(shown).truncate(),
+                                        );
+                                        let dir_button = ui.add(
+                                            Button::icon(icon::PICK_FILES, tr("common.select_dir"))
+                                                .size(ButtonSize::Small)
+                                                .outline(),
+                                        );
+                                        outline_press_feedback(
+                                            ui,
+                                            &dir_button,
+                                            self.settings.accent,
+                                        );
+                                        if dir_button.clicked() {
+                                            if let Some(dir) = rfd::FileDialog::new().pick_folder()
+                                            {
+                                                self.settings.output_dir = Some(dir);
+                                            }
+                                        }
+                                    }
+                                    GuiField::MaxWorkers => {
+                                        // 存储键沿用 max_workers，避免旧配置丢失；文案与控件改为并发数下拉。
+                                        let mut selected = self.settings.max_workers.clamp(1, 2);
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut selected,
+                                            [(1usize, "1"), (2usize, "2")],
+                                        );
+                                        self.settings.max_workers = selected.clamp(1, 2);
+                                    }
+                                    GuiField::HtmlDarkMode => {
+                                        ui.add(
+                                            elegance::Switch::new(
+                                                &mut self.settings.dark_mode,
+                                                tr("common.enable"),
+                                            )
+                                            .hide_label(),
+                                        );
+                                    }
+                                    GuiField::HtmlShowPads => {
+                                        ui.add(
+                                            elegance::Switch::new(
+                                                &mut self.settings.show_pads,
+                                                tr("common.enable"),
+                                            )
+                                            .hide_label(),
+                                        );
+                                    }
+                                    GuiField::HtmlShowFabrication => {
+                                        ui.add(
+                                            elegance::Switch::new(
+                                                &mut self.settings.show_fabrication,
+                                                tr("common.enable"),
+                                            )
+                                            .hide_label(),
+                                        );
+                                    }
+                                    GuiField::HtmlShowSilkscreen => {
+                                        ui.add(
+                                            elegance::Switch::new(
+                                                &mut self.settings.show_silkscreen,
+                                                tr("common.enable"),
+                                            )
+                                            .hide_label(),
+                                        );
+                                    }
+                                    GuiField::HtmlHighlightPin1 => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.highlight_pin1,
+                                            Pin1Highlight::ALL.map(|c| (c, c.label())),
+                                        );
+                                    }
+                                    GuiField::HtmlRedrawOnDrag => {
+                                        ui.add(
+                                            elegance::Switch::new(
+                                                &mut self.settings.redraw_on_drag,
+                                                tr("common.enable"),
+                                            )
+                                            .hide_label(),
+                                        );
+                                    }
+                                    GuiField::HtmlBoardRotation => {
+                                        // elegance Slider 内部用 vertical 布局，本体按顶部对齐；
+                                        // 在 32px 字段行里再套一个 15px 中线条形槽，避免滑块贴顶。
+                                        let slot = ui.max_rect();
+                                        let slider_rect = Rect::from_center_size(
+                                            slot.center(),
+                                            Vec2::new(slot.width(), SLIDER_ROW_HEIGHT),
+                                        );
+                                        let mut slider_ui = ui.new_child(
+                                            UiBuilder::new()
+                                                .max_rect(slider_rect)
+                                                .layout(Layout::left_to_right(Align::Center)),
+                                        );
+                                        let response = slider_ui.add(
+                                            elegance::Slider::new(
+                                                &mut self.settings.board_rotation,
+                                                -BOARD_ROTATION_MAX_DEG..=BOARD_ROTATION_MAX_DEG,
+                                            )
+                                            .desired_width(slot.width())
+                                            .step(BOARD_ROTATION_STEP_DEG as f64)
+                                            .suffix("°"),
+                                        );
+                                        let steps =
+                                            crate::widgets::wheel_steps(ui.ctx(), &response);
+                                        if steps != 0 {
+                                            let next = self.settings.board_rotation
+                                                + steps * BOARD_ROTATION_STEP_DEG;
+                                            self.settings.board_rotation = next.clamp(
+                                                -BOARD_ROTATION_MAX_DEG,
+                                                BOARD_ROTATION_MAX_DEG,
+                                            );
+                                        }
+                                    }
+                                    GuiField::HtmlOffsetBackRotation => {
+                                        ui.add(
+                                            elegance::Switch::new(
+                                                &mut self.settings.offset_back_rotation,
+                                                tr("common.enable"),
+                                            )
+                                            .hide_label(),
+                                        );
+                                    }
+                                    GuiField::HtmlCheckboxes => {
+                                        ui.add(
+                                            elegance::TextInput::new(&mut checkboxes_draft)
+                                                .desired_width(control_width - FIELD_APPLY_SLOT),
+                                        );
+                                        let apply_button = ui.add(
+                                            Button::new(tr("common.apply"))
+                                                .size(ButtonSize::Small)
+                                                .outline(),
+                                        );
+                                        outline_press_feedback(
+                                            ui,
+                                            &apply_button,
+                                            self.settings.accent,
+                                        );
+                                        if apply_button.clicked() {
+                                            self.settings.checkboxes =
+                                                parse_list(&checkboxes_draft);
+                                        }
+                                    }
+                                    GuiField::HtmlMarkWhenChecked => {
+                                        ui.add(
+                                            elegance::TextInput::new(
+                                                &mut self.settings.mark_when_checked,
+                                            )
+                                            .desired_width(control_width),
+                                        );
+                                    }
+                                    GuiField::HtmlBomView => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.bom_view,
+                                            BomView::ALL.map(|c| (c, c.label())),
+                                        );
+                                    }
+                                    GuiField::HtmlLayerView => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.layer_view,
+                                            LayerView::ALL.map(|c| (c, c.label())),
+                                        );
+                                    }
+                                    GuiField::HtmlFields => {
+                                        ui.add(
+                                            elegance::TextInput::new(&mut fields_draft)
+                                                .desired_width(control_width - FIELD_APPLY_SLOT),
+                                        );
+                                        let apply_button = ui.add(
+                                            Button::new(tr("common.apply"))
+                                                .size(ButtonSize::Small)
+                                                .outline(),
+                                        );
+                                        outline_press_feedback(
+                                            ui,
+                                            &apply_button,
+                                            self.settings.accent,
+                                        );
+                                        if apply_button.clicked() {
+                                            self.settings.fields = parse_list(&fields_draft);
+                                        }
+                                    }
+                                }
+                            },
+                        );
+                        // 恢复按钮紧贴控件右侧（控件 + SPACE_2 + 按钮），
+                        // 且只在 shows_reset() 的字段出现；不显示的字段不再预留行尾槽。
+                        if field.shows_reset() {
+                            ui.add_space(SPACE_2);
+                            let reset_button = ui.add(
+                                Button::icon(icon::REFRESH, tr("common.reset_default"))
+                                    .size(ButtonSize::Small)
+                                    .outline(),
+                            );
+                            outline_press_feedback(ui, &reset_button, self.settings.accent);
+                            if reset_button.clicked() {
+                                self.settings.reset_field(field);
+                                match field {
+                                    GuiField::HtmlFields => {
+                                        fields_draft = format_list(&self.settings.fields)
+                                    }
+                                    GuiField::HtmlCheckboxes => {
+                                        checkboxes_draft = format_list(&self.settings.checkboxes);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        self.fields_draft = fields_draft;
+        self.checkboxes_draft = checkboxes_draft;
+    }
+
+    pub fn clear_queue(&mut self) {
+        if self.is_running() {
+            return;
+        }
+        self.inputs.clear();
+        self.infos.clear();
+        self.jobs.clear();
+    }
+
+    /// 移除单行：输入、探测缓存与终态任务都要清掉，否则行会从 jobs 复活。
+    fn drop_input(&mut self, path: &Path) {
+        self.inputs.retain(|input| input != path);
+        self.infos.remove(path);
+        self.jobs.retain(|_, job| job.input != path);
+    }
+
+    /// 每一行对应一个输入：文件名、状态、阶段进度与结果操作都在同一行。
+    pub fn queue_ui(&mut self, ui: &mut Ui) {
+        let rows = self.queue_inputs();
+        let palette = current(ui.ctx(), self.settings.accent).palette;
+        if rows.is_empty() {
+            empty_state_ui(
+                ui,
+                &palette,
+                icon::PICK_FILES,
+                &tr("common.empty_files_title"),
+                &tr("common.empty_files_sub"),
+                true,
+            );
+            return;
+        }
+        let mut remove = None;
+        let mut open_html = None;
+        let mut open_dir = None;
+
+        egui::ScrollArea::vertical()
+            .id_salt(QUEUE_SCROLL_ID)
+            .max_height(260.0)
+            .show(ui, |ui| {
+                // 与设置/HTML 参数页共用统一行高，避免队列行明显矮一截。
+                ui.spacing_mut().interact_size.y = FIELD_ROW_HEIGHT;
+                // 表头行：给「类型/版本/单位」这些元信息列命名，12px 弱化字。
+                // 列宽与数据行共用同一批常量，保证表头与内容严格对齐。
+                ui.horizontal(|ui| {
+                    ui.take_available_width();
+                    let head = |ui: &mut Ui, text: String, width: f32| {
+                        left_sized(
+                            ui,
+                            Vec2::new(width, FIELD_ROW_HEIGHT),
+                            egui::Label::new(
+                                RichText::new(text)
+                                    .size(FONT_SMALL)
+                                    .color(palette.text_faint),
+                            ),
+                        );
+                    };
+                    head(ui, tr("common.col_file"), FIELD_LABEL_WIDTH);
+                    ui.add_space(SPACE_2);
+                    head(ui, tr("common.col_type"), META_TYPE_WIDTH);
+                    head(ui, tr("common.col_version"), META_VERSION_WIDTH);
+                    head(ui, tr("common.col_unit"), META_UNIT_WIDTH);
+                    head(ui, tr("common.col_status"), 72.0);
+                    head(ui, tr("common.col_progress"), QUEUE_ACTION_SLOT);
+                });
+                for path in &rows {
+                    let job = self.job_for(path);
+                    ui.horizontal(|ui| {
+                        ui.take_available_width();
+                        let name = path
+                            .file_name()
+                            .map(|value| value.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                        let row_height = FIELD_ROW_HEIGHT;
+                        left_sized(
+                            ui,
+                            Vec2::new(FIELD_LABEL_WIDTH, row_height),
+                            egui::Label::new(RichText::new(name).strong()).truncate(),
+                        );
+                        let meta = self.infos.get(path);
+                        let format_label = match meta {
+                            Some(value) if value.format != BoardFormat::Unknown => {
+                                value.format.as_str()
+                            }
+                            _ => "unknown",
+                        };
+                        let columns = [
+                            (format_label, META_TYPE_WIDTH),
+                            (
+                                meta.map(BrdInspection::version_label).unwrap_or("unknown"),
+                                META_VERSION_WIDTH,
+                            ),
+                            (
+                                meta.map(BrdInspection::unit_label).unwrap_or("unknown"),
+                                META_UNIT_WIDTH,
+                            ),
+                        ];
+                        for (text, width) in columns {
+                            let cell = left_sized(
+                                ui,
+                                Vec2::new(width, row_height),
+                                egui::Label::new(meta_text(text)).truncate(),
+                            );
+                            if let Some(note) = meta.and_then(|value| value.note.as_deref()) {
+                                cell.on_hover_text(note);
+                            }
+                        }
+                        if let Some(job) = job {
+                            let badge =
+                                ui.add(Badge::new(state_label(&job.state), badge_tone(&job.state)));
+                            if let JobState::Failed { message } = &job.state {
+                                badge.on_hover_text(message);
+                            }
+                            let text = match &job.state {
+                                JobState::Queued => tr("common.queued"),
+                                JobState::Running { .. } => job
+                                    .stage
+                                    .map(|stage| stage_label(stage.as_str()))
+                                    .unwrap_or_else(|| tr("common.running")),
+                                JobState::Succeeded { elapsed, .. } => {
+                                    t!("app.done_elapsed", elapsed = format_elapsed(*elapsed))
+                                        .to_string()
+                                }
+                                JobState::Failed { .. } => tr("common.failed"),
+                                JobState::Cancelled { stage } => {
+                                    let stage_text = stage_label(*stage);
+                                    t!("app.cancelled_short", stage = stage_text).to_string()
+                                }
+                            };
+                            let bar_width =
+                                (ui.available_width() - QUEUE_ACTION_SLOT - SPACE_2).max(80.0);
+                            ui.add(
+                                ProgressBar::new(job_fraction(job))
+                                    .desired_width(bar_width)
+                                    .color(if matches!(job.state, JobState::Failed { .. }) {
+                                        palette.danger
+                                    } else {
+                                        palette.primary
+                                    })
+                                    .text(text),
+                            );
+                            if let JobState::Succeeded { output, .. } = &job.state {
+                                let html = ui.add(
+                                    Button::icon(icon::OPEN_HTML, tr("common.open_html"))
+                                        .size(ButtonSize::Small)
+                                        .outline(),
+                                );
+                                outline_press_feedback(ui, &html, self.settings.accent);
+                                if html.clicked() {
+                                    open_html = Some(output.clone());
+                                }
+                                let folder = ui.add(
+                                    Button::icon(icon::PICK_FILES, tr("common.open_dir"))
+                                        .size(ButtonSize::Small)
+                                        .outline(),
+                                );
+                                outline_press_feedback(ui, &folder, self.settings.accent);
+                                if folder.clicked() {
+                                    open_dir = Some(output.clone());
+                                }
+                            }
+                            // 终态行同样可以移除；运行中禁用，避免移除后任务消息无处落地。
+                            if !self.is_running() {
+                                let remove_button = ui.add(
+                                    Button::icon(icon::CLEAR, tr("common.remove"))
+                                        .size(ButtonSize::Small)
+                                        .outline(),
+                                );
+                                outline_press_feedback(ui, &remove_button, self.settings.accent);
+                                if remove_button.clicked() {
+                                    remove = Some(path.clone());
+                                }
+                            }
+                        } else {
+                            ui.add(Badge::new(tr("common.not_started"), BadgeTone::Neutral));
+                            let bar_width =
+                                (ui.available_width() - QUEUE_REMOVE_SLOT - SPACE_2).max(80.0);
+                            ui.add(ProgressBar::new(0.0).desired_width(bar_width).text("—"));
+                            if !self.is_running() {
+                                let remove_button = ui.add(
+                                    Button::icon(icon::CLEAR, tr("common.remove"))
+                                        .size(ButtonSize::Small)
+                                        .outline(),
+                                );
+                                outline_press_feedback(ui, &remove_button, self.settings.accent);
+                                if remove_button.clicked() {
+                                    remove = Some(path.clone());
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        if let Some(path) = remove {
+            self.drop_input(&path);
+        }
+        if let Some(path) = open_html {
+            self.open_path(&path);
+        }
+        if let Some(path) = open_dir {
+            let dir = path.parent().unwrap_or(Path::new("."));
+            self.open_path(dir);
+        }
+    }
+
+    fn queue_inputs(&self) -> Vec<PathBuf> {
+        let mut rows = self.inputs.clone();
+        for job in self.jobs.values() {
+            if !rows.contains(&job.input) {
+                rows.push(job.input.clone());
+            }
+        }
+        rows
+    }
+
+    fn job_for(&self, path: &Path) -> Option<&JobView> {
+        self.jobs.values().find(|job| job.input.as_path() == path)
+    }
+
+    /// 首页「任务与日志」卡片内的日志列表。
+    pub fn logs_ui(&mut self, ui: &mut Ui) {
+        // 嵌套 ScrollArea 的内容高度不会撑开父 Card；先给整块留出下限。
+        ui.set_min_height(LOG_MIN_HEIGHT + FIELD_ROW_HEIGHT + SPACE_2);
+        let palette = current(ui.ctx(), self.settings.accent).palette;
+        let mut selected = if self.log_filter == LogFilter::All {
+            0
+        } else {
+            1
+        };
+        let mut copy_all = false;
+        ui.horizontal(|ui| {
+            segmented(
+                ui,
+                "silkbom-log-filter",
+                &mut selected,
+                &[tr("common.filter_all"), tr("common.filter_warnings_errors")],
+            );
+            ui.add_space(SPACE_2);
+            // egui 的文本选择局限在单个 Label：滚动会销毁旧行并清掉选择。
+            // 提供整段复制入口，避开“只能复制当前可见部分”的限制。
+            // Button::icon 已把 label 作为唯一 tooltip；再挂 on_hover_text 会叠两个提示。
+            let copy_button = ui.add(
+                Button::icon(icon::COPY_PATH, tr("common.copy_all_logs"))
+                    .size(ButtonSize::Small)
+                    .outline(),
+            );
+            outline_press_feedback(ui, &copy_button, self.settings.accent);
+            copy_all = copy_button.clicked();
+        });
+        self.log_filter = if selected == 0 {
+            LogFilter::All
+        } else {
+            LogFilter::WarningsAndErrors
+        };
+        if copy_all {
+            let all = self
+                .logs
+                .iter()
+                .map(|record| record.display_line())
+                .collect::<Vec<_>>()
+                .join("\n");
+            ui.ctx().copy_text(all);
+        }
+        ui.add_space(SPACE_2);
+
+        let filter = self.log_filter;
+        let visible: Vec<&LogRecord> = self
+            .logs
+            .iter()
+            .rev()
+            .filter(|record| filter.accepts(record))
+            .take(LOG_RENDER_LIMIT)
+            .collect();
+        let shown = visible.len();
+        // 空日志也保留可见框：切换过滤条件时高度不再从 0 跳到满格。
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), LOG_MIN_HEIGHT),
+            Layout::top_down(Align::LEFT),
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(LOGS_SCROLL_ID)
+                    .min_scrolled_height(LOG_MIN_HEIGHT)
+                    .max_height(LOG_MAX_HEIGHT)
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        if visible.is_empty() {
+                            empty_state_ui(
+                                ui,
+                                &palette,
+                                icon::INFO,
+                                &tr("common.empty_logs_title"),
+                                &tr("common.empty_logs_sub"),
+                                false,
+                            );
+                        }
+                        for record in visible.into_iter().rev() {
+                            let (glyph, color) = match record.level {
+                                Level::Error => (icon::DANGER, palette.danger),
+                                Level::Warn => (icon::WARNING, palette.warning),
+                                _ => (icon::INFO, palette.text_muted),
+                            };
+                            // 单元式自闭合导轨：图标固定在左列，2px 语义色竖条从图标底部
+                            // 贯穿到正文末行（随折行自动延长），每条记录自带导轨互不影响。
+                            ui.horizontal(|ui| {
+                                let rail = ui
+                                    .allocate_exact_size(
+                                        Vec2::new(LOG_RAIL_WIDTH, FONT_BODY),
+                                        Sense::hover(),
+                                    )
+                                    .0;
+                                ui.painter().text(
+                                    rail.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    glyph.to_string(),
+                                    egui::FontId::monospace(FONT_MONO),
+                                    color,
+                                );
+                                let mut content_bottom = rail.bottom();
+                                ui.vertical(|ui| {
+                                    ui.add(egui::Label::new(
+                                        RichText::new(record.display_prefix().trim_end())
+                                            .monospace()
+                                            .size(FONT_MONO)
+                                            .color(palette.text_faint),
+                                    ));
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(record.display_body())
+                                                .size(FONT_BODY)
+                                                .color(palette.text),
+                                        )
+                                        .wrap(),
+                                    );
+                                    content_bottom = ui.cursor().min.y;
+                                });
+                                ui.painter().line_segment(
+                                    log_rail_segment(rail, content_bottom),
+                                    Stroke::new(2.0, color),
+                                );
+                            });
+                            ui.add_space(SPACE_1);
+                        }
+                    });
+            },
+        );
+        if self.logs.len() > shown {
+            ui.label(
+                RichText::new(
+                    t!(
+                        "common.logs_truncated",
+                        shown = shown,
+                        total = self.logs.len()
+                    )
+                    .to_string(),
+                )
+                .weak()
+                .small(),
+            );
+        }
+    }
+
+    fn modals(&mut self, ctx: &Context) {
+        if self.close_confirm {
+            let mut open = true;
+            let mut proceed = false;
+            let mut stay = false;
+            Modal::new("close-confirm", &mut open)
+                .heading(tr("app.close_confirm_heading"))
+                .header_icon(icon::WARNING.to_string())
+                .header_accent(Accent::Amber)
+                .alert(true)
+                .close_on_backdrop(false)
+                .footer(|ui| {
+                    if ui
+                        .add(Button::new(tr("app.close_confirm_heading")).accent(Accent::Red))
+                        .clicked()
+                    {
+                        proceed = true;
+                    }
+                    if ui.add(Button::new(tr("app.continue_running"))).clicked() {
+                        stay = true;
+                    }
+                })
+                .show(ctx, |ui| {
+                    ui.label(tr("app.close_confirm_body"));
+                });
+            if proceed {
+                self.close_confirm = false;
+                if let Some(runner) = &self.runner {
+                    runner.cancel_all();
+                }
+                self.closing = true;
+            } else {
+                // Esc / × 视为继续运行；只有显式确认才真正退出。
+                self.close_confirm = open && !stay;
+            }
+        }
+
+        if let Some(prompt) = self.reconvert.as_ref() {
+            let done = prompt.done;
+            let mut open = true;
+            let mut skip = false;
+            let mut redo = false;
+            Modal::new("reconvert", &mut open)
+                .heading(tr("app.reconvert_heading"))
+                .header_icon(icon::WARNING.to_string())
+                .header_accent(Accent::Amber)
+                .alert(true)
+                .close_on_backdrop(false)
+                .footer(|ui| {
+                    if ui.add(Button::new(tr("app.skip_done"))).clicked() {
+                        skip = true;
+                    }
+                    if ui
+                        .add(Button::new(tr("app.convert_all")).accent(Accent::Red))
+                        .clicked()
+                    {
+                        redo = true;
+                    }
+                })
+                .show(ctx, |ui| {
+                    ui.label(t!("app.reconvert_body", done = done).to_string());
+                });
+            if skip || redo {
+                let prompt = self.reconvert.take().expect("reconvert prompt present");
+                let inputs = if redo {
+                    prompt.inputs
+                } else {
+                    pending_inputs(&prompt.inputs, &self.jobs)
+                };
+                self.prepare_launch(prompt.options, inputs);
+            } else if !open {
+                // Esc / × 视为取消，保持队列与产物不变。
+                self.reconvert = None;
+            }
+        }
+
+        if let Some(prompt) = self.overwrite.as_ref() {
+            let count = prompt.outputs.len();
+            let mut open = true;
+            let mut proceed = false;
+            let mut stay = false;
+            Modal::new("overwrite", &mut open)
+                .heading(tr("app.overwrite_heading"))
+                .header_icon(icon::WARNING.to_string())
+                .header_accent(Accent::Amber)
+                .alert(true)
+                .close_on_backdrop(false)
+                .footer(|ui| {
+                    if ui
+                        .add(Button::new(tr("app.confirm_overwrite")).accent(Accent::Red))
+                        .clicked()
+                    {
+                        proceed = true;
+                    }
+                    if ui.add(Button::new(tr("common.cancel"))).clicked() {
+                        stay = true;
+                    }
+                })
+                .show(ctx, |ui| {
+                    ui.label(t!("app.overwrite_body", count = count).to_string());
+                });
+            if proceed {
+                let prompt = self.overwrite.take().expect("overwrite prompt present");
+                self.launch(prompt.options, &prompt.inputs);
+            } else if !open || stay {
+                // 取消 / Esc / × 均放弃覆盖；未交互时 open 仍为 true，保留 prompt。
+                self.overwrite = None;
+            }
+        }
+    }
+
+    /// 把本帧累积的终态/错误通知投递给 elegance Toast 层。
+    fn flush_notices(&mut self, ctx: &Context) {
+        while let Some(notice) = self.notices.pop_front() {
+            let mut toast = Toast::new(notice.title).tone(notice.tone);
+            if !notice.description.is_empty() {
+                toast = toast.description(notice.description);
+            }
+            toast.show(ctx);
+        }
+        Toasts::new().render(ctx);
+    }
+}
+
+impl App for SilkbomApp {
+    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        let preference: egui::ThemePreference = self.settings.theme.into();
+        if ctx.options(|options| options.theme_preference) != preference {
+            ctx.options_mut(|options| options.theme_preference = preference);
+        }
+        if let Some(rx) = self.state_rx.clone() {
+            for _ in 0..MAX_STATE_PER_FRAME {
+                match rx.try_recv() {
+                    Ok(message) => self.apply_state(message),
+                    Err(_) => break,
+                }
+            }
+        }
+
+        for _ in 0..MAX_LOG_PER_FRAME {
+            match self.log_rx.try_recv() {
+                Ok(record) => {
+                    if self.logs.len() == LOG_HISTORY_CAP {
+                        self.logs.pop_front();
+                    }
+                    self.logs.push_back(record);
+                }
+                Err(_) => break,
+            }
+        }
+
+        // 主题令牌未变时跳过全量样式安装：鼠标移动触发的重绘不再反复
+        // 走 add_font / global_style_mut，降低空闲交互时的 CPU 占用。
+        let theme_key =
+            crate::theme::ThemeKey::new(crate::theme::Mode::from_ctx(ctx), self.settings.accent);
+        theme_key.install_if_changed(ctx);
+
+        if ctx.input(|input| input.viewport().close_requested()) {
+            match close_action(self.closing, self.is_running()) {
+                CloseAction::CancelForConfirm => {
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    self.close_confirm = true;
+                }
+                // Idle user close: let eframe shut down. Our own Close echo:
+                // never cancel it, or the window can never exit.
+                CloseAction::Accept | CloseAction::IgnoreOwnClose => {}
+            }
+        }
+        if self.closing && !self.is_running() && !self.close_cmd_sent {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            self.close_cmd_sent = true;
+        }
+
+        // runner 在任务结束后保留以复用线程；只判断 is_some 会让空闲窗口
+        // 永远以 10Hz 自绘，这是 eframe 最常见的隐性 CPU 占用来源。
+        if self.is_running() {
+            ctx.request_repaint_after(REPAINT_INTERVAL);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+        let ctx = ui.ctx().clone();
+        self.handle_drops(&ctx);
+        ui::show(self, ui);
+        self.modals(&ctx);
+        self.flush_notices(&ctx);
+    }
+
+    fn save(&mut self, storage: &mut dyn Storage) {
+        self.settings.save(storage);
+    }
+}
+
+/// 扩展名大小写不敏感的 `.brd` 判定。
+fn is_brd(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("brd"))
+}
+
+/// 输入过滤：保留 `.brd`，其余返回给调用方给出明确错误提示。
+fn filter_brd(paths: impl IntoIterator<Item = PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut valid, mut invalid) = (Vec::new(), Vec::new());
+    for path in paths {
+        if is_brd(&path) {
+            valid.push(path);
+        } else {
+            invalid.push(path);
+        }
+    }
+    (valid, invalid)
+}
+
+/// 写入探测：父目录缺失或不可写时返回错误，否则列出会被覆盖的文件。
+fn probe_outputs(outputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let mut existing = Vec::new();
+    for output in outputs {
+        let parent = output
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        if !parent.is_dir() {
+            return Err(t!(
+                "app.output_dir_missing",
+                path = parent.display().to_string()
+            )
+            .to_string());
+        }
+        if !directory_writable(parent) {
+            return Err(t!(
+                "app.output_dir_unwritable",
+                path = parent.display().to_string()
+            )
+            .to_string());
+        }
+        if output.exists() {
+            existing.push(output.clone());
+        }
+    }
+    Ok(existing)
+}
+
+/// 用创建+删除探针文件真实测试目录可写性（不依赖平台权限 API 差异）。
+fn directory_writable(dir: &Path) -> bool {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let probe = dir.join(format!(".silkbom-write-probe-{}-{seq}", std::process::id()));
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// 核心只上报阶段事件，没有百分比；这里按阶段给出确定性的近似进度。
+fn job_fraction(job: &JobView) -> f32 {
+    match &job.state {
+        JobState::Queued => 0.0,
+        JobState::Running { .. } => match job.stage {
+            Some(Stage::Parse) => 0.2,
+            Some(Stage::Project) => 0.55,
+            Some(Stage::Render) => 0.85,
+            None => 0.1,
+        },
+        JobState::Succeeded { .. } | JobState::Failed { .. } | JobState::Cancelled { .. } => 1.0,
+    }
+}
+
+fn state_label(state: &JobState) -> String {
+    let key = match state {
+        JobState::Queued => "common.queued",
+        JobState::Running { .. } => "common.running",
+        JobState::Succeeded { .. } => "common.succeeded",
+        JobState::Failed { .. } => "common.failed",
+        JobState::Cancelled { .. } => "common.cancelled",
+    };
+    tr(key)
+}
+
+/// 核心 Stage 是 language-neutral 的 `as_str()`；端口侧按技术码翻译成界面阶段名。
+fn stage_label(stage: &str) -> String {
+    let key = match stage {
+        "parse" => "common.stage_parse",
+        "project" => "common.stage_project",
+        "render" => "common.stage_render",
+        _ => return stage.to_owned(),
+    };
+    tr(key)
+}
+
+fn badge_tone(state: &JobState) -> BadgeTone {
+    match state {
+        JobState::Queued => BadgeTone::Neutral,
+        JobState::Running { .. } => BadgeTone::Info,
+        JobState::Succeeded { .. } => BadgeTone::Ok,
+        JobState::Failed { .. } => BadgeTone::Danger,
+        JobState::Cancelled { .. } => BadgeTone::Warning,
+    }
+}
+
+/// 通过系统默认程序打开 HTML/目录；GUI 内不嵌入 WebView。
+fn open_in_shell(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        // explorer 走 ShellExecute：文件交给默认程序（HTML 用默认浏览器），目录直接打开；
+        // 不经 cmd 解析，避免路径中的 `&` 等字符被误解释。
+        Command::new("explorer").arg(path).spawn()?;
+    }
+    #[cfg(not(windows))]
+    {
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        Command::new(opener).arg(path).spawn()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn page_label_keys_exist_in_both_locales() {
+        for page in [ui::Page::Home, ui::Page::Html, ui::Page::Settings] {
+            let key = page.label_key();
+            for locale in [crate::i18n::ZH_CN, crate::i18n::EN] {
+                let text = rust_i18n::t!(key, locale = locale).to_string();
+                assert!(!text.is_empty() && text != key, "{locale}/{key} missing");
+            }
+        }
+    }
+
+    #[test]
+    fn pending_inputs_skips_only_succeeded_jobs() {
+        let done = PathBuf::from("done.brd");
+        let failed = PathBuf::from("failed.brd");
+        let fresh = PathBuf::from("fresh.brd");
+        let mut jobs = HashMap::new();
+        jobs.insert(
+            1,
+            JobView {
+                input: done.clone(),
+                state: JobState::Succeeded {
+                    output: PathBuf::from("done.html"),
+                    elapsed: Duration::from_millis(26),
+                },
+                stage: None,
+            },
+        );
+        jobs.insert(
+            2,
+            JobView {
+                input: failed.clone(),
+                state: JobState::Failed {
+                    message: "boom".to_owned(),
+                },
+                stage: None,
+            },
+        );
+        assert_eq!(
+            pending_inputs(&[done, failed.clone(), fresh.clone()], &jobs),
+            vec![failed, fresh]
+        );
+    }
+
+    #[test]
+    fn fixed_slot_labels_share_one_left_baseline() {
+        let mut edges = Vec::new();
+        let mut item_gap = 0.0;
+        egui::__run_test_ui(|ui| {
+            item_gap = ui.spacing().item_spacing.x;
+            ui.horizontal(|ui| {
+                ui.take_available_width();
+                let label = left_sized(
+                    ui,
+                    Vec2::new(FIELD_LABEL_WIDTH, FIELD_ROW_HEIGHT),
+                    egui::Label::new("输出单位").truncate(),
+                );
+                ui.add_space(SPACE_2);
+                let path = left_sized(
+                    ui,
+                    Vec2::new(
+                        FIELD_CONTROL_MAX_WIDTH - FIELD_PATH_BUTTONS_WIDTH,
+                        FIELD_ROW_HEIGHT,
+                    ),
+                    egui::Label::new("内置模板").truncate(),
+                );
+                // 行中线对齐：标题与路径文本不能贴行顶。
+                let row_mid = FIELD_ROW_HEIGHT * 0.5;
+                assert!(
+                    (label.rect.center().y - row_mid).abs() < 1.0,
+                    "label top-aligned"
+                );
+                assert!(
+                    (path.rect.center().y - row_mid).abs() < 1.0,
+                    "path top-aligned"
+                );
+                edges.push((label.rect.left(), label.rect.width()));
+                edges.push((path.rect.left(), path.rect.width()));
+            });
+        });
+        // 第二列贴自己的槽左边缘；槽位置 = 标签宽 + 默认项间距 + 显式间距。
+        assert!((edges[0].0 - 0.0).abs() < f32::EPSILON, "{edges:?}");
+        let expected = FIELD_LABEL_WIDTH + item_gap + SPACE_2;
+        assert!((edges[1].0 - expected).abs() < f32::EPSILON, "{edges:?}");
+        assert!(edges[0].1 < FIELD_LABEL_WIDTH, "{edges:?}");
+        assert!(
+            edges[1].1 < FIELD_CONTROL_MAX_WIDTH - FIELD_PATH_BUTTONS_WIDTH,
+            "{edges:?}"
+        );
+    }
+
+    #[test]
+    fn field_rows_share_one_height_across_control_types() {
+        let (log_tx, log_rx) = crossbeam_channel::bounded(1);
+        let mut app = SilkbomApp {
+            page: ui::Page::Home,
+            nav_expanded: true,
+            settings: Settings::default(),
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs: Vec::new(),
+            infos: HashMap::new(),
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft: String::new(),
+            checkboxes_draft: String::new(),
+        };
+        let mut heights = Vec::new();
+        for field in [
+            GuiField::Unit,
+            GuiField::HtmlDarkMode,
+            GuiField::HtmlBomView,
+            GuiField::HtmlFields,
+        ] {
+            let mut height = 0.0;
+            egui::__run_test_ui(|ui| {
+                app.render_fields("height", std::iter::once(field), ui);
+                height = ui.min_size().y;
+            });
+            heights.push(height);
+        }
+        // Select / Switch / TextInput 不再把各自卡片撑成不同高度。
+        for height in &heights {
+            assert!(
+                (height - heights[0]).abs() < 1.0,
+                "field row heights diverged: {heights:?}"
+            );
+        }
+    }
+
+    struct ScratchDir(PathBuf);
+
+    impl ScratchDir {
+        fn new(tag: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .join(format!("silkbom-app-{tag}-{}-{seq}", std::process::id()));
+            fs::create_dir_all(&path).expect("create scratch dir");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn filter_brd_is_case_insensitive_and_keeps_rejects() {
+        let (valid, invalid) = filter_brd([
+            PathBuf::from("a.brd"),
+            PathBuf::from("B.BRD"),
+            PathBuf::from("c.BrD"),
+            PathBuf::from("notes.txt"),
+            PathBuf::from("boards"),
+        ]);
+        assert_eq!(
+            valid,
+            vec![
+                PathBuf::from("a.brd"),
+                PathBuf::from("B.BRD"),
+                PathBuf::from("c.BrD")
+            ]
+        );
+        assert_eq!(
+            invalid,
+            vec![PathBuf::from("notes.txt"), PathBuf::from("boards")]
+        );
+    }
+
+    #[test]
+    fn probe_outputs_lists_existing_files() {
+        let scratch = ScratchDir::new("existing");
+        let first = scratch.path().join("a.html");
+        fs::write(&first, "old").expect("write");
+        let second = scratch.path().join("b.html");
+        let found = probe_outputs(&[first.clone(), second.clone()]).expect("probe");
+        assert_eq!(found, vec![first]);
+    }
+
+    #[test]
+    fn probe_outputs_rejects_missing_or_non_directory_parent() {
+        let scratch = ScratchDir::new("parent");
+        let missing = scratch.path().join("no-such-dir/out.html");
+        assert!(probe_outputs(&[missing]).is_err());
+
+        let blocker = scratch.path().join("blocker");
+        fs::write(&blocker, "not a dir").expect("write");
+        let invalid = blocker.join("out.html");
+        assert!(probe_outputs(&[invalid]).is_err());
+    }
+
+    #[test]
+    fn close_request_distinguishes_own_close_from_user_request() {
+        assert_eq!(close_action(false, false), CloseAction::Accept);
+        assert_eq!(close_action(false, true), CloseAction::CancelForConfirm);
+        assert_eq!(close_action(true, true), CloseAction::IgnoreOwnClose);
+        assert_eq!(close_action(true, false), CloseAction::IgnoreOwnClose);
+    }
+
+    #[test]
+    fn job_fraction_tracks_stage_and_terminal_states() {
+        let view = |state, stage| JobView {
+            input: PathBuf::from("a.brd"),
+            state,
+            stage,
+        };
+        assert_eq!(job_fraction(&view(JobState::Queued, None)), 0.0);
+        assert_eq!(
+            job_fraction(&view(JobState::Running { stage: None }, Some(Stage::Parse))),
+            0.2
+        );
+        assert_eq!(
+            job_fraction(&view(
+                JobState::Running { stage: None },
+                Some(Stage::Render)
+            )),
+            0.85
+        );
+        assert_eq!(
+            job_fraction(&view(
+                JobState::Succeeded {
+                    output: PathBuf::from("a.html"),
+                    elapsed: Duration::from_secs(1)
+                },
+                Some(Stage::Render)
+            )),
+            1.0
+        );
+    }
+
+    #[test]
+    fn queue_rows_stay_compact_below_add_controls() {
+        let (log_tx, log_rx) = crossbeam_channel::bounded(1);
+        let settings = Settings::default();
+        let mut app = SilkbomApp {
+            page: ui::Page::Home,
+            nav_expanded: true,
+            settings,
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs: vec![PathBuf::from("a.brd"), PathBuf::from("b.brd")],
+            infos: HashMap::new(),
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft: String::new(),
+            checkboxes_draft: String::new(),
+        };
+        egui::__run_test_ui(|ui| {
+            app.queue_ui(ui);
+            let height = ui.min_size().y;
+            assert!(
+                height < 120.0,
+                "two queue rows should stay compact, got {height}px"
+            );
+        });
+    }
+
+    #[test]
+    fn queue_rows_render_for_both_idle_and_running_jobs() {
+        // Regression: a started job must still produce a visible queue row.
+        // Both the "not started" branch (job absent) and the "running" branch
+        // (job present) share one row per input; neither may collapse to zero.
+        let (log_tx, log_rx) = crossbeam_channel::bounded(1);
+        let input = PathBuf::from("a.brd");
+        let mut app = SilkbomApp {
+            page: ui::Page::Home,
+            nav_expanded: true,
+            settings: Settings::default(),
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs: vec![input.clone()],
+            infos: HashMap::new(),
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft: String::new(),
+            checkboxes_draft: String::new(),
+        };
+
+        // Idle: one row, no job yet.
+        let mut idle = 0.0;
+        egui::__run_test_ui(|ui| {
+            app.queue_ui(ui);
+            idle = ui.min_size().y;
+        });
+        assert!(idle > 0.0, "idle queue row collapsed to {idle}px");
+
+        // Started: the job exists and is Queued; the row must still render.
+        app.jobs.insert(
+            1,
+            JobView {
+                input: input.clone(),
+                state: JobState::Queued,
+                stage: None,
+            },
+        );
+        let mut started = 0.0;
+        egui::__run_test_ui(|ui| {
+            app.queue_ui(ui);
+            started = ui.min_size().y;
+        });
+        assert!(
+            started > 0.0 && started < 120.0,
+            "started queue row collapsed or overflowed: {started}px"
+        );
+
+        // 成功终态的行被移除后不能从 jobs 复活。
+        app.jobs.insert(
+            1,
+            JobView {
+                input: input.clone(),
+                state: JobState::Succeeded {
+                    output: PathBuf::from("out.html"),
+                    elapsed: std::time::Duration::from_millis(26),
+                },
+                stage: None,
+            },
+        );
+        app.drop_input(&input);
+        assert!(app.queue_inputs().is_empty(), "removed row came back");
+        assert!(app.jobs.is_empty() && app.infos.is_empty());
+    }
+
+    #[test]
+    fn queue_and_log_scroll_areas_have_distinct_ids() {
+        // 首页「转换」与「日志」是同一父 ui 下的两个兄弟 Card。Card 的 Frame
+        // 用默认 id_salt("child")，两者 scope_id 相同。若 ScrollArea 也用默认
+        // id_salt("scroll_area")，id 就会重合：日志区 stick_to_bottom 会把队列
+        // 滚动位置一起拉到底，任务行滚出视野，停止滚动又弹回。
+        use elegance::Card;
+        let mut ids = Vec::new();
+        egui::__run_test_ui(|ui| {
+            Card::new().show(ui, |ui| {
+                let out = egui::ScrollArea::vertical()
+                    .id_salt(QUEUE_SCROLL_ID)
+                    .show(ui, |ui| {
+                        ui.label("queue");
+                    });
+                ids.push(out.id);
+            });
+            Card::new().show(ui, |ui| {
+                let out = egui::ScrollArea::vertical()
+                    .id_salt(LOGS_SCROLL_ID)
+                    .show(ui, |ui| {
+                        ui.label("log");
+                    });
+                ids.push(out.id);
+            });
+        });
+        assert_eq!(ids.len(), 2);
+        assert_ne!(
+            ids[0], ids[1],
+            "queue/log scroll areas must not share one persistent id"
+        );
+    }
+
+    #[test]
+    fn add_paths_inspects_headers_including_unknown_boards() {
+        let scratch = ScratchDir::new("meta");
+        let known = scratch.path().join("known.brd");
+        let mut bytes = vec![0u8; 0x300];
+        bytes[0..4].copy_from_slice(&0x0014_0400u32.to_le_bytes());
+        bytes[0x180] = 0x03;
+        bytes[0x26C..0x270].copy_from_slice(&10_000u32.to_le_bytes());
+        fs::write(&known, bytes).expect("write known board");
+        let unknown = scratch.path().join("unknown.brd");
+        fs::write(&unknown, 0xDEAD_BEEFu32.to_le_bytes()).expect("write unknown board");
+
+        let (log_tx, log_rx) = crossbeam_channel::bounded(1);
+        let mut app = SilkbomApp {
+            page: ui::Page::Home,
+            nav_expanded: true,
+            settings: Settings::default(),
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs: Vec::new(),
+            infos: HashMap::new(),
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft: String::new(),
+            checkboxes_draft: String::new(),
+        };
+        app.add_paths(vec![known.clone(), unknown.clone()]);
+
+        let seen = app.infos.get(&known).expect("known metadata");
+        assert_eq!(seen.format, BoardFormat::Allegro);
+        assert_eq!(seen.version_label(), "17.2");
+        assert_eq!(seen.unit_label(), "mm");
+        let seen = app.infos.get(&unknown).expect("unknown metadata");
+        assert_eq!(seen.format, BoardFormat::Unknown);
+        assert_eq!(
+            meta_text(seen.unit_label()).text(),
+            crate::i18n::tr("common.unknown")
+        );
+    }
+
+    #[test]
+    fn empty_logs_keep_a_visible_box() {
+        let (log_tx, log_rx) = crossbeam_channel::bounded(1);
+        let mut app = SilkbomApp {
+            page: ui::Page::Home,
+            nav_expanded: true,
+            settings: Settings::default(),
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs: Vec::new(),
+            infos: HashMap::new(),
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft: String::new(),
+            checkboxes_draft: String::new(),
+        };
+        let mut height = 0.0;
+        egui::__run_test_ui(|ui| {
+            app.logs_ui(ui);
+            height = ui.min_size().y;
+        });
+        assert!(
+            height >= LOG_MIN_HEIGHT,
+            "empty log box collapsed to {height}px"
+        );
+    }
+
+    #[test]
+    fn log_rail_spans_from_icon_to_content_bottom() {
+        let rail =
+            egui::Rect::from_min_size(egui::pos2(10.0, 20.0), Vec2::new(LOG_RAIL_WIDTH, FONT_BODY));
+        // 正文折行 taller：竖条终点必须跟到内容底部，且与图标同一 x。
+        let [top, bottom] = log_rail_segment(rail, 90.0);
+        assert!((top.x - bottom.x).abs() < 1e-5 && (top.x - rail.center().x).abs() < 1e-5);
+        assert!((top.y - rail.bottom()).abs() < 1e-5);
+        assert!((bottom.y - 90.0).abs() < 1e-5);
+        // 内容比图标矮时不倒挂。
+        let [_, short] = log_rail_segment(rail, 10.0);
+        assert!((short.y - rail.bottom()).abs() < 1e-5);
+    }
+
+    #[test]
+    fn log_filter_only_accepts_warnings_and_errors() {
+        let record = |level| LogRecord::new(None, None, level, "test", String::new());
+        assert!(LogFilter::All.accepts(&record(Level::Info)));
+        assert!(!LogFilter::WarningsAndErrors.accepts(&record(Level::Info)));
+        assert!(LogFilter::WarningsAndErrors.accepts(&record(Level::Warn)));
+        assert!(LogFilter::WarningsAndErrors.accepts(&record(Level::Error)));
+    }
+}

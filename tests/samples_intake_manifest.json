@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "root": "data/samples/_intake",
+  "note": "Uncurated BRD intake. Paths are relative to `root` (gitignored binary tree); this registry itself is tracked under tests/. family/variant are nullable and may be filled after validation; source ordinal is batch-local only; sha256 is the global identity. Originals were never modified. 16 unknown-magic samples removed 2026-11-23 (header self-report only, Rust unsupported); see docs/BRD_VERSION_MAGIC_RESEARCH.md and the EXCLUDED_SHA256 guard in dev/scripts/sample_intake.py.",
+  "batch": "brd_samples-20261123",
+  "samples": []
+}

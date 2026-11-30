@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5aa78b5f51c3966a6f3ea3e95c881048cb66660ca5be619cc0b745c17a87a7e6 # shrinks to ir = BoardIr { schema_version: 2, board: BoardInfo { title: "", revision: "", company: "", date: "", outline_bbox: BboxValue { min: [Number(0.0), Number(0.0)], max: [Number(10.0), Number(10.0)] } }, layers: Layers { units: "", copper_count: 0, layers: [] }, nets: [], components: [Component { refdes: "", value: Some("100n"), user_part_number: Some("MPN-1"), layer: "Front", properties: [] }], footprints: [Footprint { name: "R0603", component_ref: "", center: [0.0, 0.0], rotation_deg: Number(0.0), layer: "Front", bbox: BboxInput { min: None, max: None }, pads: [Pad { number: "1", pos: [0.0, 0.0], size: [0.1, 0.1], rotation_deg: Number(0.0), shape: "rect", pad_type: "th", layers: [], is_pin1: true, net: "N1", svgpath: Some("M 0 0 L 1 1"), drill: None }] }, Footprint { name: "R0603", component_ref: "", center: [0.0, 0.0], rotation_deg: Number(0.0), layer: "Front", bbox: BboxInput { min: None, max: None }, pads: [] }], outline: Outline { source: "", segments: [] }, graphics: Graphics { silkscreen: LayerGroups { groups: {} }, fabrication: LayerGroups { groups: {} }, tracks: Null, zones: Null } }

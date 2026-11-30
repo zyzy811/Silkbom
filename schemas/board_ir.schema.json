@@ -1,0 +1,918 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://silkbom.local/schema/board_ir.schema.json",
+  "title": "BoardIR (faithful domain core)",
+  "description": "Silkbom 忠实领域核心。唯一权威模型：完整层栈、真实 pad 几何、丝印/走线/覆铜图形、真实板框线段。下游格式（IBOM/exportJson/golden）仅为投影。见 docs/ADR-001-domain-consolidation.md。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "source",
+    "board",
+    "layers",
+    "nets",
+    "components",
+    "footprints",
+    "outline",
+    "graphics",
+    "diagnostics"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "BoardIR semantic version (major.minor.patch). 1.0.0 is the only loadable version: all length fields are integer nanometres and --unit is gone. Breaking changes add an upgrade arm in src/schema_version.rs and bump CURRENT_VERSION. See docs/PRODUCT_POSITIONING.md."
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "allegro_version",
+        "format_magic",
+        "parser"
+      ],
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "file_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allegro_version": {
+          "type": "string"
+        },
+        "format_magic": {
+          "type": "integer"
+        },
+        "unit_divisor": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "board_units": {
+          "enum": ["mils", "inches", "millimeters", "centimeters", "micrometers"],
+          "description": "Unit system declared by the BRD header (0x180). Optional; Auto output unit resolves from this field."
+        },
+        "parser": {
+          "type": "string"
+        },
+        "parsed_at": {
+          "type": "string"
+        }
+      }
+    },
+    "board": {
+      "type": "object",
+      "required": [
+        "title",
+        "outline_bbox"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "null when the BRD carries no board revision; never fabricate one"
+        },
+        "company": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "thickness_nm": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Board thickness in integer nanometres; null when no stackup oracle is available."
+        },
+        "outline_bbox": {
+          "$ref": "#/definitions/bbox"
+        },
+        "stackup": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Layer-stackup materials (Dk/Df/thickness/copper weight). NOT stored in the BRD binary: Allegro generates these from the Cross-section editor + material library on IPC-2581 export. Injected via the IPC-2581 overlay (same external-evidence pattern as --props/--values). null when no stackup oracle was supplied.",
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "oracle provenance, e.g. 'ipc2581-export'"
+            },
+            "overall_thickness_mm": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "layers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/stackup_layer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "description": "Optional BRD constraint evidence parsed from x1D/x2C. Informational only: IBOM ignores it and no constraint_set is fabricated.",
+      "properties": {
+        "summary": { "type": "object" },
+        "x1d": { "type": "array", "items": { "type": "object" } },
+        "x2c": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": true
+    },
+    "pin_map": {
+      "type": "object",
+      "description": "Optional x12 schematic-pin/symbol-pad evidence. Informational only: IBOM ignores it; placed footprint pads remain the board-level truth.",
+      "properties": {
+        "summary": { "type": "object" },
+        "links": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": true
+    },
+    "layers": {
+      "type": "object",
+      "required": [
+        "units",
+        "layers"
+      ],
+      "properties": {
+        "units": {
+          "const": "nm",
+          "description": "Fixed length unit of BoardIR 1.0.0. Every coordinate, length and SVG path number is an integer nanometre."
+        },
+        "axis": {
+          "enum": [
+            "y-up"
+          ],
+          "description": "Coordinate axis convention. BoardIR always stores mathematical Y-up coordinates (raw BRD Y is negated). Downstream Gerber/exportJson are Y-down; the projection boundary performs the flip, never the core."
+        },
+        "copper_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "index",
+              "name",
+              "type",
+              "side"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "Front",
+                  "Back",
+                  "Inner"
+                ]
+              },
+              "is_copper": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "nets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "refdes",
+          "layer"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "refdes": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tolerance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_part_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footprint_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "type": "string"
+          },
+          "dnp": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/property"
+            }
+          }
+        }
+      }
+    },
+    "footprints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "center",
+          "layer",
+          "component_ref",
+          "pads"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "library_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "center": {
+            "$ref": "#/definitions/point"
+          },
+          "rotation_deg": {
+            "type": "number"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "component_ref": {
+            "type": "string"
+          },
+          "bbox": {
+            "$ref": "#/definitions/bbox"
+          },
+          "bbox_source": {
+            "description": "bbox 的真实来源：PLACE_BOUND 图形、placed pad 包络或无焊盘时的 x2B 符号边界。解析器必发；旧 IR 缺省时按 symbol_bounds 载入。",
+            "type": "string",
+            "enum": [
+              "place_bound",
+              "pad_envelope",
+              "symbol_bounds"
+            ]
+          },
+          "pads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/pad"
+            }
+          },
+          "graphics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/graphic"
+            }
+          }
+        }
+      }
+    },
+    "padstacks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/padstack"
+      },
+      "description": "共享 padstack 定义（schema 1.0.0）；pad 通过 padstack.id 引用"
+    },
+    "outline": {
+      "description": "真实板框线段（Edge.Cuts 等价物）。convex_hull 仅作诊断回退，不得替代真实几何。",
+      "type": "object",
+      "required": [
+        "segments",
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "approx",
+            "unknown"
+          ]
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "start",
+              "end"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "segment",
+                  "arc",
+                  "circle"
+                ]
+              },
+              "start": {
+                "$ref": "#/definitions/point"
+              },
+              "end": {
+                "$ref": "#/definitions/point"
+              },
+              "center": {
+                "$ref": "#/definitions/point"
+              },
+              "radius": {
+                "type": "integer"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "layer": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "graphics": {
+      "description": "忠实图形层，按类型分组，每条带原始层名（完整层栈，不压成 F/B）。",
+      "type": "object",
+      "required": [
+        "silkscreen",
+        "fabrication",
+        "tracks",
+        "zones"
+      ],
+      "properties": {
+        "silkscreen": {
+          "$ref": "#/definitions/layer_group"
+        },
+        "fabrication": {
+          "$ref": "#/definitions/layer_group"
+        },
+        "tracks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/track"
+            }
+          }
+        },
+        "vias": {
+          "description": "物理过孔（每次钻孔只存一份）；IBOM 投影再展开为 F/B 零长度 track。",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/via"
+          }
+        },
+        "zones": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/zone"
+            }
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[x, y] in integer nanometres."
+    },
+    "bbox": {
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "properties": {
+        "min": {
+          "$ref": "#/definitions/point"
+        },
+        "max": {
+          "$ref": "#/definitions/point"
+        }
+      }
+    },
+    "property": {
+      "type": "object",
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {},
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "stackup_layer": {
+      "type": "object",
+      "required": [
+        "index",
+        "name",
+        "kind",
+        "thickness_mm"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "signal",
+            "plane",
+            "dielectric",
+            "soldermask",
+            "solderpaste",
+            "silkscreen"
+          ]
+        },
+        "material": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "dielectric/copper material name (e.g. FR-4, Copper); null when the board does not record one"
+        },
+        "thickness_mm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "physical layer thickness; for conductor layers this is the finished copper thickness"
+        },
+        "dk": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "dielectric constant (dielectric layers only)"
+        },
+        "df": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "loss tangent (dielectric layers only)"
+        }
+      }
+    },
+    "pad": {
+      "type": "object",
+      "required": [
+        "pos",
+        "layers",
+        "padstack"
+      ],
+      "properties": {
+        "number": {
+          "type": "string",
+          "description": "V172 pin number is a BRD string; integer-looking pins keep their original spelling."
+        },
+        "pos": {
+          "$ref": "#/definitions/point"
+        },
+        "rotation_deg": {
+          "type": "number"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "is_pin1": {
+          "type": "boolean"
+        },
+        "net": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "padstack": {
+          "type": "string",
+          "description": "References definitions/padstack.id (schema 1.0.0)."
+        }
+      }
+    },
+    "layer_group": {
+      "type": "object",
+      "description": "键为原始层名（可含 Inner 层），值为图形数组。",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/graphic"
+        }
+      }
+    },
+    "graphic": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "svgpath",
+            "segment",
+            "arc",
+            "circle",
+            "text",
+            "polygon"
+          ]
+        },
+        "layer": {
+          "type": "string"
+        },
+        "svgpath": {
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/definitions/point"
+        },
+        "end": {
+          "$ref": "#/definitions/point"
+        },
+        "center": {
+          "$ref": "#/definitions/point"
+        },
+        "radius": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer",
+          "description": "segment/arc/circle 的线宽（整数 nm）；text 类型不使用此字段。"
+        },
+        "text": {
+          "type": "string"
+        },
+        "rotation_deg": {
+          "type": "number",
+          "description": "x30.rotation 原值（毫度/1000，Cadence Y 向下约定）；投影层取负后旋转。"
+        },
+        "align": {
+          "type": "integer",
+          "description": "x30.TextProperties.align：1=左 2=右 3=居中。"
+        },
+        "reversed": {
+          "type": "boolean",
+          "description": "x30.TextProperties.reversed：镜像文字。"
+        },
+        "height": {
+          "type": "integer",
+          "description": "x36 code-0x08 字体表 CharHeight（按 1-based font key 查表，整数 nm）。"
+        },
+        "char_width": {
+          "type": "integer",
+          "description": "x36 code-0x08 字体表 CharWidth（整数 nm）；忠实保留，投影层当前按 height 缩放字形，不把此值伪装成线宽。"
+        },
+        "stroke": {
+          "type": "integer",
+          "description": "x36 code-0x08 字体表 StrokeWidth (= xs[3])（整数 nm）。"
+        },
+        "class": {
+          "type": "string",
+          "description": "一等公民图层类（Allegro x30.subtype）：REF DES / DEVICE TYPE / MANUFACTURING / PACKAGE GEOMETRY / DRAWING FORMAT / BOARD GEOMETRY / UNKNOWN。"
+        },
+        "subclass": {
+          "type": "string",
+          "description": "一等公民图层子类（Allegro x30.layer）：SILKSCREEN_TOP / SILKSCREEN_BOTTOM / ASSEMBLY_TOP / ASSEMBLY_BOTTOM / PIN_NUMBER / ...。"
+        },
+        "face": {
+          "type": "string",
+          "description": "由 subclass 的 _TOP/_BOTTOM 推导：F / B / 空（无面概念，如 pin 编号）。"
+        },
+        "class_code": {
+          "type": "integer",
+          "description": "原始 x30.subtype 数字码，忠实保留以便交叉核对。"
+        },
+        "subclass_code": {
+          "type": "integer",
+          "description": "原始 x30.layer 数字码，忠实保留以便交叉核对。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/point"
+          }
+        }
+      }
+    },
+    "track": {
+      "type": "object",
+      "description": "直线段或弧线段（权威导出中两者混用）。",
+      "required": [
+        "width"
+      ],
+      "properties": {
+        "net": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "$ref": "#/definitions/point"
+        },
+        "end": {
+          "$ref": "#/definitions/point"
+        },
+        "center": {
+          "$ref": "#/definitions/point"
+        },
+        "radius": {
+          "type": "integer"
+        },
+        "startangle": {
+          "type": "number"
+        },
+        "endangle": {
+          "type": "number"
+        },
+        "width": {
+          "type": "integer"
+        }
+      }
+    },
+    "via": {
+      "type": "object",
+      "description": "x33 plated via; diameter is the x1C regular-pad copper width used by exportJson.",
+      "required": [
+        "pos",
+        "diameter",
+        "layers"
+      ],
+      "properties": {
+        "pos": {
+          "$ref": "#/definitions/point"
+        },
+        "diameter": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "drill": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Via drill diameter in integer nanometres."
+        },
+        "net": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "required": [
+        "svgpath"
+      ],
+      "properties": {
+        "net": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "svgpath": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        }
+      }
+    },
+    "drill": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "diameter": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shape": {
+          "type": "string",
+          "enum": [
+            "circle",
+            "oval",
+            "square",
+            "rect"
+          ]
+        },
+        "size": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer"
+          },
+          "description": "V172 钻头实际包络 [宽,高]（整数 nm）；圆孔高为 0"
+        }
+      }
+    },
+    "padstack": {
+      "type": "object",
+      "required": [
+        "id",
+        "shape",
+        "size",
+        "pad_type"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ps_<x1c_key>; stable across re-parses."
+        },
+        "shape": {
+          "type": "string",
+          "enum": [
+            "rect",
+            "circle",
+            "oval",
+            "roundrect",
+            "chamfrect",
+            "octagon",
+            "custom"
+          ]
+        },
+        "size": {
+          "$ref": "#/definitions/point"
+        },
+        "pad_type": {
+          "type": "string",
+          "enum": [
+            "smd",
+            "th",
+            "npth"
+          ]
+        },
+        "drill": {
+          "$ref": "#/definitions/drill"
+        },
+        "svgpath": {
+          "type": "string",
+          "description": "custom 形状的真实 SVG 路径，核心必须保留"
+        },
+        "anti_pad_size": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Anti-pad envelope [width, height] on the first copper layer (KiCad LAYER_COMP_SLOT::ANTIPAD); copper-to-zone clearance is (anti_w - pad_w)/2."
+        },
+        "thermal_gap": {
+          "type": "integer",
+          "description": "Thermal-relief gap in integer nanometres (clearance between pad copper and surrounding zone fill), derived from (anti_pad_w - pad_w)/2 when a relief is defined."
+        }
+      }
+    }
+  }
+}

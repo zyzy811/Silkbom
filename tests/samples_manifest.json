@@ -1,0 +1,194 @@
+{
+  "schema": 2,
+  "root": "data/samples",
+  "note": "Curated sample library: 8 boards retained; other samples archived under silkbom-work/samples/archives/.",
+  "eda_roots": [
+    "Allegro",
+    "KiCad",
+    "Altium"
+  ],
+  "samples": [
+    {
+      "id": "16.4__double_width_fmc_template__double_width_fmc_template",
+      "eda": "Allegro",
+      "version": "16.4",
+      "group": "double_width_fmc_template",
+      "name": "double_width_fmc_template",
+      "magic": "0x130c03",
+      "path": "Allegro/16.4/double_width_fmc_template/double_width_fmc_template.brd",
+      "role": "parity",
+      "companions": {},
+      "original": {
+        "path": "Allegro/16.4/double_width_FMC_template/double_width_FMC_template.brd",
+        "name": "double_width_FMC_template",
+        "group": "double_width_FMC_template"
+      },
+      "aliases": [
+        "double_width_FMC_template"
+      ],
+      "sha256": "50cfe5d532a0c3c97f71d4da6ad7c8962415fb81ab617c591ac7fe7ba20942ba"
+    },
+    {
+      "id": "17.2__beaglebone_ai__beaglebone_ai",
+      "eda": "Allegro",
+      "version": "17.2",
+      "group": "beaglebone_ai",
+      "name": "beaglebone_ai",
+      "magic": "0x140400",
+      "path": "Allegro/17.2/beaglebone_ai/beaglebone_ai.brd",
+      "role": "primary",
+      "copper_layers": 12,
+      "companions": {
+        "authority": [
+          "cds2f_BeagleBone-AI.txt"
+        ],
+        "manufacture": [
+          "BOTTOM.art",
+          "LAY10.art",
+          "LAY11_GND.art",
+          "LAY2_GND.art",
+          "LAY3.art",
+          "LAY4_GND.art",
+          "LAY5.art",
+          "LAY6_PWR.art",
+          "LAY7_PWR.art",
+          "LAY8.art",
+          "LAY9_GND.art",
+          "photoplot.log",
+          "TOP.art"
+        ]
+      },
+      "aliases": [
+        "BeagleBone_AI",
+        "BeagleBone-AI"
+      ],
+      "original": {
+        "path": "Allegro/17.2/BeagleBone-AI/BeagleBone-AI.brd",
+        "name": "BeagleBone-AI",
+        "group": "BeagleBone-AI"
+      },
+      "sha256": "97b6713e84c870fef4f69a4e572ad03f9f9d21e09716b64a9acb282bf5278bc9"
+    },
+    {
+      "id": "17.2__beaglebone_ai64_revb1_220602__beaglebone_ai64_revb1_220602",
+      "eda": "Allegro",
+      "version": "17.2",
+      "group": "beaglebone_ai64_revb1_220602",
+      "name": "beaglebone_ai64_revb1_220602",
+      "magic": "0x140400",
+      "path": "Allegro/17.2/beaglebone_ai64_revb1_220602/beaglebone_ai64_revb1_220602.brd",
+      "role": "parity",
+      "companions": {
+        "bom": [
+          "BeagleBone_AI-64_Rev_B1_ASSY_XY_220602.csv",
+          "BeagleBone_AI-64_Rev_B1_BOM_220602.csv"
+        ]
+      },
+      "aliases": [
+        "BeagleBone_AI-64",
+        "BeagleBone_AI64",
+        "BeagleBone_AI-64_Rev_B1_PCB_220602"
+      ],
+      "original": {
+        "path": "Allegro/17.2/BeagleBone_AI-64_Rev_B1_PCB_220602/BeagleBone_AI-64_Rev_B1_PCB_220602.brd",
+        "name": "BeagleBone_AI-64_Rev_B1_PCB_220602",
+        "group": "BeagleBone_AI-64_Rev_B1_PCB_220602"
+      },
+      "sha256": "34f231d43a9ac597d3ec6851aaf561077551507eca1fa29c818d56fbdc25e344"
+    },
+    {
+      "id": "17.2__fmc_tlu_v1f__fmc_tlu_v1f_30",
+      "eda": "Allegro",
+      "version": "17.2",
+      "group": "fmc_tlu_v1f",
+      "name": "fmc_tlu_v1f_30",
+      "magic": "0x140400",
+      "path": "Allegro/17.2/fmc_tlu_v1f/fmc_tlu_v1f_30.brd",
+      "role": "parity",
+      "companions": {},
+      "sha256": "df2de0c9d9699ec32f9ed63d51d80b77bf5f7749b3002ad9605e21165d423e52"
+    },
+    {
+      "id": "17.2__lay_31407_c1__lay_31407_c1",
+      "eda": "Allegro",
+      "version": "17.2",
+      "group": "lay_31407_c1",
+      "name": "lay_31407_c1",
+      "magic": "0x140400",
+      "path": "Allegro/17.2/lay_31407_c1/lay_31407_c1.brd",
+      "role": "parity",
+      "companions": {},
+      "aliases": [
+        "L31407",
+        "LAY-31407_C1"
+      ],
+      "original": {
+        "path": "Allegro/17.2/LAY-31407_C1/LAY-31407_C1.brd",
+        "name": "LAY-31407_C1",
+        "group": "LAY-31407_C1"
+      },
+      "sha256": "0359c2a3be612a479a13eabab22a21875a4cdcdf3cc6a359f317e44b831bc5bf"
+    },
+    {
+      "id": "17.2__lay_35104_b__lay_35104_b",
+      "eda": "Allegro",
+      "version": "17.2",
+      "group": "lay_35104_b",
+      "name": "lay_35104_b",
+      "magic": "0x140400",
+      "path": "Allegro/17.2/lay_35104_b/lay_35104_b.brd",
+      "role": "parity",
+      "companions": {},
+      "aliases": [
+        "L35104",
+        "LAY-35104_B"
+      ],
+      "original": {
+        "path": "Allegro/17.2/LAY-35104_B/LAY-35104_B.brd",
+        "name": "LAY-35104_B",
+        "group": "LAY-35104_B"
+      },
+      "sha256": "43dc4212330b6b69015a73e18c30fced56bbd171e805c62be0b687709eabe693"
+    },
+    {
+      "id": "17.2__nixie__nixie",
+      "eda": "Allegro",
+      "version": "17.2",
+      "group": "nixie",
+      "name": "nixie",
+      "magic": "0x140400",
+      "path": "Allegro/17.2/nixie/nixie.brd",
+      "role": "parity",
+      "companions": {},
+      "original": {
+        "path": "Allegro/17.2/NIXIE/NIXIE.brd",
+        "name": "NIXIE",
+        "group": "NIXIE"
+      },
+      "aliases": [
+        "NIXIE"
+      ],
+      "sha256": "97ea8a1f6671d208f8474c19365b26c409146b89883eba1551d3cc9e170b45f6"
+    },
+    {
+      "id": "17.4__motor_encoder__motor_encoder",
+      "eda": "Allegro",
+      "version": "17.4",
+      "group": "motor_encoder",
+      "name": "motor_encoder",
+      "magic": "0x140900",
+      "path": "Allegro/17.4/motor_encoder/motor_encoder.brd",
+      "role": "parity",
+      "companions": {},
+      "original": {
+        "path": "Allegro/17.4/motor_encoder_brd/motor_encoder_brd.brd",
+        "name": "motor_encoder_brd",
+        "group": "motor_encoder_brd"
+      },
+      "aliases": [
+        "motor_encoder_brd"
+      ],
+      "sha256": "59592e980d6f945f727c2de59eb2f26161e1f4655a02a07a12a1d3167864a460"
+    }
+  ]
+}

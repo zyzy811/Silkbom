@@ -1,0 +1,4078 @@
+/* ============================================================================
+ * Silkbom IBOM 设计令牌体系（B2）
+ * ----------------------------------------------------------------------------
+ * 分层（单文件内分节，等价于 tokens/base/components/theme 的语义分层）：
+ *   §1 tokens  — 设计令牌（颜色/间距/字体/圆角/层级），所有组件只引用令牌
+ *   §2 base    — reset + 基础排版（html/body/button/canvas/a 等元素选择器）
+ *   §3 theme   — 深色模式令牌覆盖（.dark.* 变量切换，不改组件规则）
+ *   §4 components — 面板/表格/画布/控件（.fileinfo/.bom/.menu/.searchbox/...）
+ *
+ * 验收：视觉等价截图（Playwright 回归护航）。所有颜色值收敛到 §1 令牌，
+ * 组件规则不再散落裸色值。
+ * ========================================================================== */
+
+/* §1 tokens —— 设计令牌 ------------------------------------------------------ */
+:root {
+  /* 板图语义令牌（--pcb-*）：只供画布绘制，与页面 --ui-* 分层，互不串色。
+     浅/深两套值由 .dark.topmostdiv 整体覆盖；画布底色固定跟随本令牌。
+     层级：铜/铜皮退到背景，焊盘/丝印/位号作参考，pin1/选中/勾选/网络高亮为焦点。
+     每组令牌都有浅深两套值，由 .dark.topmostdiv 整体覆盖。 */
+  /* 色相沿用改造前口径：走线青绿、丝印黄、装配棕、位号蓝/棕/紫、
+   * pin1 琥珀、高亮红、标记绿；仅微调明度，画布保持当前中性色。 */
+  --pcb-surface: #eef2f1;
+  --pcb-edge: #2b3a37;               /* 板框 */
+  --pcb-copper: #5f948c;              /* 走线 / 过孔铜环：青绿，压低明度 */
+  --pcb-zone: #5f948c2b;              /* 铜皮填充：同铜色 17% alpha */
+  --pcb-zone-hi: #d0404099;           /* 高亮铜皮填充（红） */
+  --pcb-pad: #808c88;                 /* 焊盘：中性灰，压住走线 */
+  --pcb-hole: #ffffff;                /* 钻孔：插件孔 + NPTH 机械孔 */
+  --pcb-hole-edge: #6b7a76;           /* 钻孔轮廓：机械孔落在画布上时的细边，填充不变 */
+  --pcb-via-hole: #e8efec;            /* 过孔钻孔：略灰，与焊盘孔区分 */
+  --pcb-dnp: #808c88;
+  --pcb-silk-edge: #8a8a2a;
+  --pcb-silk-polygon: #8a8a2a;
+  --pcb-silk-text: #8a8a2a;
+  --pcb-fab-edge: #907651;
+  --pcb-fab-polygon: #907651;
+  --pcb-fab-text: #907651;
+  /* 文字标签：alpha 由每项颜色自带（0xBF ≈ 0.75）。 */
+  --pcb-ref: #2b5d8abf;
+  --pcb-value: #9a5b12bf;
+  /* 引脚号落在焊盘中心（通孔件落在钻孔上），按焊盘/孔定对比，不按画布。 */
+  --pcb-pad-number: #2a1f45;
+  --pcb-pin1: #e09500;                /* 引脚高亮：琥珀折中，比 #ffa800 深一档、比 #c47a00 亮一档 */
+  --pcb-selected: #c0445c;            /* 元件热区：同红系微偏玫瑰，区别于铜/焊盘高亮 */
+  --pcb-track-hi: #d04040;            /* 走线/铜皮高亮：拆分令牌，默认同原先红 */
+  --pcb-pad-hi: #d04040;              /* 焊盘高亮：拆分令牌，默认同原先红 */
+  --pcb-marked: #2f7a36;              /* 勾选标记：原先绿压暗一档 */
+
+  /* UI 表面色（亮色模式）：按 Ant 层级 colorBgContainer / colorBgLayout /
+   * colorBgElevated 区分主区域、次级区域与浮层。 */
+  --ui-bg: #fff;                            /* 主区域 / 顶栏容器（colorBgContainer） */
+  --ui-bg-header: var(--ui-bg);             /* 顶栏区域色（Layout headerBg 语义） */
+  --ui-bg-layout: #f5f5f5;                  /* 次级区域 / Segmented track（colorBgLayout） */
+  --ui-bg-elevated: #fff;                  /* Ant colorBgElevated（light 与容器同色） */
+  --ui-bg-input: #fff;
+  --ui-bg-input-focus: #fff;
+  --ui-bg-hover: rgba(0, 0, 0, 0.06);      /* Ant colorFillSecondary */
+  --ui-bg-table-header: #fafafa;
+  --ui-bg-table-even: #fafafa;
+  --ui-bg-table-highlight: #F0F4FA;
+  /* Ant Select/Dropdown 选中项底色：主色 50/100 档（浅底单独档，不用透明）。 */
+  --ui-bg-option-selected: #F0F4FA;
+  --ui-bg-option-selected-hover: #DFE8F6;
+  /* Ant 选项交互：hover 取 colorFillSecondary（Dropdown 默认 tertiary .04
+   * 在密集 BOM 弹窗里几乎看不见，故升一档到同族 token）；active 用 colorFill。 */
+  --ui-bg-option-hover: rgba(0, 0, 0, 0.06);
+  --ui-bg-option-active: rgba(0, 0, 0, 0.15);
+  --ui-bg-gutter: #f0f0f0;
+  --ui-bg-button: #fff;
+  --ui-bg-button-active: #065DE0;   /* 主色 600 档：白字 5.75:1 */
+  --ui-bg-savebtn: #fff;
+  --ui-bg-menubtn: #fff;
+  --ui-bg-menu-content: #fff;
+  --ui-bg-slider-track: #f0f0f0;
+  --ui-bg-slider-thumb: var(--ui-accent);
+  /* Ant Typography mark：gold[2] 浅黄底、继承正文色、零内边距（不撑高行盒） */
+  --ui-bg-mark: #ffe58f;
+
+  /* Ant 主色（colorPrimary）→ 焦点环/滑块拇指/主行动按钮，不用数据语义色 */
+  --ui-accent: #065DE0;           /* H216 主色 600 档：实心按钮白字 5.75:1 */
+  --ui-accent-hover: #4096ff;
+  --ui-accent-active: #0958d9;
+  /* Ant colorPrimaryBorder / genFocusOutline：控件焦点环与滑块描边同一口径 */
+  --ui-border-primary: #91caff;
+  --ui-focus-outline: 2px solid var(--ui-border-primary);
+  --ui-focus-ring: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 20%, transparent);
+  --ui-disabled-opacity: 0.65;  /* Ant opacityLoading */
+  --ui-text-on-accent: #fff;
+
+  /* 控件高度 / 动效时长（Ant controlHeight 32 / motionDurationMid 0.2s） */
+  --control-h-md: 32px;
+
+  /* UI 文字/边框色 */
+  --ui-text: rgba(0, 0, 0, 0.88);          /* Ant colorText */
+  --ui-text-on-dark: #eee;
+  --ui-text-secondary: rgba(0, 0, 0, 0.65);/* Ant colorTextSecondary */
+  --ui-text-dim: rgba(0, 0, 0, 0.45);      /* Ant colorTextTertiary */
+  --ui-text-placeholder: #bfbfbf;
+  --ui-text-checked: #1cb53d;
+  --ui-text-link: #065DE0;
+  --ui-border: #d9d9d9;
+  --ui-border-light: #f0f0f0;
+  --ui-border-dark: #333;
+  --ui-border-strong: #000;
+  --ui-border-focus: var(--ui-accent);
+  --ui-shadow: rgba(0, 0, 0, 0.12);
+  /* Ant boxShadowSecondary 三层 alpha（0.08 / 0.12 / 0.05）；所有浮层共用 */
+  --ui-shadow-popover: 0 6px 16px 0 rgba(0, 0, 0, 0.08),
+    0 3px 6px -4px rgba(0, 0, 0, 0.12),
+    0 9px 28px 8px rgba(0, 0, 0, 0.05);
+  --ui-shadow-inset: #6c6c6c;
+  --ui-bg-table-row-hover: rgba(0, 0, 0, 0.04);
+  --ui-mask: rgba(0, 0, 0, 0.45);
+  --ui-bg-progress: color-mix(in srgb, var(--ui-text-checked) 70%, transparent);
+  --ui-bg-progress-rail: var(--ui-bg-hover);
+  --ui-chip-height: 18px;
+  --ui-chip-pad: 5px;
+  --tooltip-bg: rgba(0, 0, 0, 0.85);
+
+  /* Empty 空状态配色（Ant Empty：shadow=colorFillSecondary / border=
+   * colorTextQuaternary / panel=colorFillTertiary） */
+  --ui-empty-shadow: #f0f0f0;
+  --ui-empty-border: #d9d9d9;
+  --ui-empty-panel: #fafafa;
+
+  /* 间距令牌（4px 基准栅格，Ant 尺寸体系） */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+
+  /* 字体令牌：分档字号（Ant fontSize 体系）
+   *   xs 12 · sm 13 · md 14 · lg 16 · title 20 */
+  --font-ui: Verdana, sans-serif;
+  --font-mono: Consolas, "DejaVu Sans Mono", Monaco, monospace;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;   /* 正文默认 */
+  --font-size-lg: 16px;   /* 面板标题 */
+  --font-size-title: 20px;/* 文件信息标题 */
+  --font-size-table: 12px;/* BOM 表（等宽小字，密度优先） */
+
+  /* 控件高度令牌：分档（Ant controlHeight 体系）
+   *   sm 24 · md 32（默认）· lg 40 */
+  --control-h-sm: 24px;
+  --control-h-md: 32px;
+  --control-h-lg: 40px;
+
+  /* 圆角令牌：分档（对齐 Ant borderRadius 体系，radiusBase=6）
+   *   xs 2 · sm 4 · md 6（默认）· lg 8 · 弹层 8（--radius-lg 复用） */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  /* 动效时长 + 缓动（对齐 Ant motion 曲线） */
+  --motion-fast: 0.1s;
+  --motion-mid: 0.2s;
+  --motion-slow: 0.3s;         /* Ant motionDurationSlow：Segmented thumb 滑动 */
+  --motion-ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --motion-ease-in-out: cubic-bezier(0.645, 0.045, 0.355, 1);
+
+  /* 层级令牌（对齐 Ant Design 6.7.2：zIndexBase=0 / zIndexPopupBase=1000，
+   * useZIndex 组件偏移）。普通布局不写 z-index，靠 DOM 顺序；只有弹层/遮罩用层级。 */
+  --z-raised: 10;       /* Affix / BackTop 级：抬到普通布局之上，仍低于所有弹层/遮罩 */
+  --z-popup: 1000;      /* Drawer / Modal / Spin：Ant zIndexPopupBase */
+  --z-popover: 1030;    /* Ant Popover +30 */
+  --z-dropdown: 1050;   /* Ant Select / Dropdown / Menu +50；拖拽预览也在此层 */
+  --z-tooltip: 1070;    /* Ant Tooltip / Tour +70 */
+
+  /* Ant 组件尺寸令牌（等价 ConfigProvider.components 的集中配置）：
+   * 设置侧栏内的 Switch/Slider/Radio 等组件统一引用，改一处即全局生效。 */
+  --ant-switch-w: 44px;        /* Switch 轨道宽 */
+  --ant-switch-h: 22px;        /* Switch 轨道高 */
+  --ant-switch-handle: 18px;   /* Switch 手柄直径 */
+  --ant-slider-thumb: 10px;    /* Ant handleSize = controlHeightLG/4 */
+  --ant-slider-track: 4px;     /* Slider 轨道高 */
+
+  /* 装配类型 Tag 颜色（SMT 蓝 / DIP 绿，Ant 状态色系） */
+  --tag-smd-color: #1677ff;
+  --tag-smd-bg: #e6f4ff;
+  --tag-smd-border: #91caff;
+  --tag-dip-color: #389e0d;
+  --tag-dip-bg: #f6ffed;
+  --tag-dip-border: #b7eb8f;
+
+  /* Ant Segmented 令牌（对齐 components/segmented/style/index.ts 默认 token）：
+   * trackBg = colorBgLayout #f5f5f5（明显浅灰，非近白，否则与白底融为一体）；
+   * itemSelectedBg = #fff thumb；boxShadowTertiary 三层阴影。 */
+  --seg-bg: var(--ui-bg-layout);            /* trackBg（colorBgLayout） */
+  /* Ant Segmented 本身无边框；本项目顶栏与 track 仅差 10 灰阶，浅色下分组
+   * 边界过弱，故借用 Ant colorBorder 给 track 补 1px 轮廓（不新建色值）。 */
+  --seg-border: var(--ui-border);
+  /* 深浅统一语义：选中底 = 主题选中色，选中字 = 主题蓝；浅色 #1677ff 在
+   * #e6f4ff 上仅 3.66:1，故取更深的 --ui-accent-active（5.5:1，AA 达标）。 */
+  --seg-thumb-bg: var(--ui-bg-option-selected);
+  --seg-active-color: var(--ui-accent-active);
+  --seg-hover-bg: rgba(0, 0, 0, 0.06);      /* itemHoverBg = colorFillSecondary */
+  --seg-active-bg: rgba(0, 0, 0, 0.15);     /* itemActiveBg = colorFill */
+  --seg-thumb-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05),
+    0 1px 6px -1px rgba(0, 0, 0, 0.03),
+    0 2px 4px 0 rgba(0, 0, 0, 0.03);        /* boxShadowTertiary */
+}
+
+/* §2 base —— reset + 基础排版 ------------------------------------------------- */
+html,
+body {
+  margin: 0px;
+  height: 100%;
+  font-family: var(--font-ui);
+  overflow: hidden;
+}
+
+/* 全局工具类：单行省略。列摘要与弹窗列串预览共用；完整文本放 title。 */
+.text-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* §3 theme —— 深色模式令牌覆盖 ------------------------------------------------- */
+.dark.topmostdiv {
+  /* 板图深令牌：与浅色一一对应，不是页面色的简单反色。 */
+  --pcb-surface: #101716;
+  --pcb-edge: #d6ded8;
+  --pcb-copper: #5f9c93;              /* 青绿，原先色相 */
+  --pcb-zone: #5f9c932e;
+  --pcb-zone-hi: #d9503f99;
+  --pcb-pad: #808080;                 /* 原先中性灰 */
+  --pcb-hole: #0b100f;                /* 钻孔：插件孔 + NPTH 机械孔 */
+  --pcb-hole-edge: #8fa09a;           /* 钻孔轮廓：深底细边，填充不变 */
+  --pcb-via-hole: #1e2a27;            /* 过孔钻孔：略亮，与焊盘孔区分 */
+  --pcb-dnp: #808080;
+  --pcb-silk-edge: #aaaa44;
+  --pcb-silk-polygon: #aaaa44;
+  --pcb-silk-text: #aaaa44;
+  --pcb-fab-edge: #9e8e70;
+  --pcb-fab-polygon: #9e8e70;
+  --pcb-fab-text: #9e8e70;
+  --pcb-ref: #8fc7ffbf;
+  --pcb-value: #ffc46bbf;
+  --pcb-pad-number: #f8f0ff;          /* 按灰焊盘/黑孔定对比，不按画布 */
+  --pcb-pin1: #ffa800;                /* 引脚高亮：原先琥珀 */
+  --pcb-selected: #d85872;            /* 元件热区：同红系微偏玫瑰，区别于铜/焊盘高亮 */
+  --pcb-track-hi: #d9503f;            /* 走线/铜皮高亮：默认同原先红 */
+  --pcb-pad-hi: #d9503f;              /* 焊盘高亮：默认同原先红 */
+  --pcb-marked: #7dd68a;              /* 勾选标记：原先绿提亮 */
+
+  /* 核心表面按 Ant 深色算法（bgBase #000 / textBase #fff）对齐：
+   * colorBgContainer=#141414、colorBgElevated=#1f1f1f、colorBgLayout=#000。 */
+  --ui-bg: #141414;
+  /* 在深色作用域重声明，var() 才会取到深色值；只在根声明会被根值固化。 */
+  --ui-bg-header: var(--ui-bg);
+  --ui-bg-elevated: #1f1f1f;
+  --ui-bg-input: #141414;
+  --ui-bg-input-dark: #222;
+  --ui-bg-hover: rgba(255, 255, 255, 0.12);  /* Ant colorFillSecondary */
+  --ui-bg-table-header: #3b4749;
+  --ui-bg-table-even: #2b3337;
+  --ui-bg-table-highlight: #226022;
+  /* 深色下 Ant 用 colorPrimaryBorder 作选中底；这里按主题主色混合 */
+  --ui-bg-option-selected: color-mix(in srgb, var(--ui-accent) 28%, transparent);
+  --ui-bg-option-selected-hover: color-mix(in srgb, var(--ui-accent) 38%, transparent);
+  --ui-bg-option-hover: rgba(255, 255, 255, 0.12);  /* Ant colorFillSecondary */
+  --ui-bg-option-active: rgba(255, 255, 255, 0.18); /* Ant colorFill */
+  --ui-bg-gutter: #000;
+  --ui-bg-button: #141414;
+  --ui-bg-button-active: var(--ui-accent);
+  --ui-bg-menubtn: #1f1f1f;
+  --ui-bg-menu-content: #1f1f1f;
+  --ui-bg-slider-thumb: var(--ui-accent);
+  --ui-bg-mark: color-mix(in srgb, var(--ui-accent) 32%, transparent);
+
+  --ui-accent: #2563EB;           /* 深色实心按钮白字 5.17:1 */
+  --ui-accent-hover: #69b1ff;
+  --ui-accent-active: #0958d9;
+  --ui-border-primary: #4096ff;           /* 深色 colorPrimaryBorder */
+  --ui-bg-table-row-hover: rgba(255, 255, 255, 0.06);
+  --ui-mask: rgba(0, 0, 0, 0.55);
+
+  --ui-text: rgba(255, 255, 255, 0.85);   /* Ant colorText */
+  --ui-text-secondary: rgba(255, 255, 255, 0.65);
+  --ui-text-dim: rgba(255, 255, 255, 0.45);
+  --ui-text-placeholder: #6b7277;
+  --ui-text-checked: #2cce54;
+
+  --ui-empty-shadow: #3a4347;
+  --ui-empty-border: #4b5559;
+  --ui-empty-panel: #2f373b;
+  --ui-text-link: #69b1ff;
+  --ui-border: #424242;                    /* Ant colorBorder */
+  --ui-border-light: #303030;              /* Ant colorBorderSecondary */
+  --ui-border-strong: #6b7379;
+  --ui-border-focus: #4096ff;
+
+  --tag-smd-color: #69b1ff;
+  --tag-smd-bg: #16304a;
+  --tag-smd-border: #4096ff;
+  --tag-dip-color: #95de64;
+  --tag-dip-bg: #162312;
+  --tag-dip-border: #6bbf41;
+
+  --ui-bg-layout: #000;                    /* Ant 深色 colorBgLayout */
+  --seg-bg: var(--ui-bg-layout);            /* trackBg（colorBgLayout） */
+  --seg-border: var(--ui-border);           /* 同 var() 求值坑，深色需重声明 */
+  /* 与浅色同一语义：主题选中底 + 主题蓝字；深色主色本身已达 AA（4.85:1）。
+   * Ant 默认 #1f1f1f 压在 #000 track 上几乎不可见，故走主色而非 elevated。 */
+  --seg-thumb-bg: var(--ui-bg-option-selected);
+  --seg-active-color: var(--ui-accent);
+  --seg-hover-bg: rgba(255, 255, 255, 0.12);/* Ant colorFillSecondary */
+  --seg-active-bg: rgba(255, 255, 255, 0.18);/* Ant colorFill */
+  --seg-thumb-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+button {
+  background-color: var(--ui-bg-button);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text);
+  height: var(--control-h-md);
+  min-width: var(--control-h-md);
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-md);
+  font-weight: 400;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.dark button {
+  background-color: var(--ui-bg-button);
+}
+
+button.depressed {
+  background-color: var(--ui-bg-button-active);
+  color: #fff;
+}
+
+.dark button.depressed {
+  /* This will be inverted */
+  background-color: var(--ui-bg-button-active);
+}
+
+button:focus {
+  outline: 0;
+}
+
+textarea.clipboard-temp {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 2em;
+  height: 2em;
+  padding: 0;
+  border: None;
+  outline: None;
+  box-shadow: None;
+  background: transparent;
+}
+
+@media print {
+  .hideonprint {
+    display: none;
+  }
+}
+
+/* 游标统一由画布容器控制：内层 canvas 继承容器 inline cursor，
+   否则 canvas 的显式 cursor 会盖住 JS 设置的 grabbing/crosshair/pointer。 */
+canvas {
+  cursor: inherit;
+}
+
+#frontcanvas,
+#backcanvas {
+  cursor: grab;   /* 默认抓手：提示可拖拽平移（PCB 查看器惯例） */
+}
+
+.fileinfo {
+  display: block;
+  width: 100%;
+  border: none;
+  padding: 6px;
+  box-sizing: border-box;
+}
+
+.fileinfo tbody {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.2rem 2rem;
+}
+
+.fileinfo tr {
+  display: contents;
+}
+
+.fileinfo .title {
+  font-size: var(--font-size-title);
+  font-weight: bold;
+}
+
+/* 顶部标题行：内置图标 + 标题文字水平排列 */
+.fileinfo .board-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.fileinfo .board-icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.fileinfo td {
+  display: block;
+  flex: 1 1 16rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+}
+
+.fileinfo .metadata-field {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 版本/日期：Ant Tag 风格小 chip，并排成一行，视觉重量低于主标题。
+ * 官方 exportJson（render 路径）带标题块字段时显示，preview 路径为空自动隐藏。 */
+#revision-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 4px;
+}
+/* ID 规则会压过 .fileinfo [hidden]；隐藏的空 td 仍会占 flex 基准宽。 */
+#revision-info[hidden] {
+  display: none;
+}
+/* id 选择器优先级高于 .fileinfo [hidden]，必须显式覆盖，
+ * 否则 preview 路径空串时 hidden=true 仍显示空 chip。 */
+#revision-info .info-tag[hidden] {
+  display: none;
+}
+#revision-info .info-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 20px;  /* Ant Tag 默认 20px；表格内紧凑 Tag 用 --ui-chip-height */
+  padding: 0 7px;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  font-weight: normal;
+  line-height: 18px;
+  color: var(--ui-text-secondary);
+  background: var(--ui-bg-menu-content);
+  border: 1px solid var(--ui-border-light);
+  border-radius: var(--radius-sm);
+  box-sizing: border-box;
+}
+
+.fileinfo .sha-field {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: var(--font-size-xs);
+  opacity: 0.65;
+  cursor: help;
+}
+
+.fileinfo [hidden] {
+  display: none;
+}
+
+@container (max-width: 52rem) {
+  .fileinfo .title {
+    font-size: 18pt;
+  }
+}
+
+.bom {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-table);
+  table-layout: fixed;
+  width: 100%;
+  margin-top: 1px;
+  position: relative;
+}
+
+/* ---- Ant Empty 空状态（BOM 无可见行时展示） ----------------------------- */
+/* 结构对齐 Ant：.ant-empty 容器 + -image(SVG) + -description(文案)。
+ * 定位在 BOM 表格下方，无结果时显示并隐藏表格。 */
+.ant-empty {
+  margin: 48px 8px;  /* Ant Empty marginBlock 48 / marginInline 8 */
+  font-size: var(--font-size-md);
+  line-height: 1.5715;
+  text-align: center;
+  color: var(--ui-text-dim);
+}
+.ant-empty-image {
+  height: 100px;
+  margin-bottom: var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ant-empty-image svg {
+  height: 100%;
+  max-width: 100%;
+  margin: auto;
+}
+.ant-empty-description {
+  color: var(--ui-text-dim);
+}
+
+/* ---- Ant Spin 加载态（首屏 BOM 建表完成前覆盖） ------------------------- */
+/* 全屏遮罩 + 居中旋转圆点。结构对齐 Ant：.ant-spin + -fullscreen + -section
+ * + -dot(4 个 -dot-item) + -description。onload 完成后 JS 移除覆盖层。 */
+.ant-spin {
+  color: var(--ui-accent);
+  font-size: var(--font-size-md);
+  line-height: 1.5715;
+}
+.ant-spin-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popup);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-bg);
+  transition: opacity var(--motion-slow);
+}
+.ant-spin-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+.ant-spin-dot {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  position: relative;
+  font-size: 20px;
+  transform: rotate(45deg);
+  animation: antRotate 1.2s infinite linear;
+}
+@keyframes antRotate {
+  to { transform: rotate(405deg); }
+}
+.ant-spin-dot-item {
+  position: absolute;
+  display: block;
+  width: 9px;
+  height: 9px;
+  background: var(--ui-accent);
+  border-radius: 100%;
+  transform: scale(0.75);
+  transform-origin: 50% 50%;
+  opacity: 0.3;
+  animation: antSpinMove 1s infinite linear alternate;
+}
+.ant-spin-dot-item:nth-child(1) { top: 0; left: 0; }
+.ant-spin-dot-item:nth-child(2) { top: 0; right: 0; animation-delay: 0.4s; }
+.ant-spin-dot-item:nth-child(3) { bottom: 0; right: 0; animation-delay: 0.8s; }
+.ant-spin-dot-item:nth-child(4) { bottom: 0; left: 0; animation-delay: 1.2s; }
+@keyframes antSpinMove {
+  to { opacity: 1; }
+}
+.ant-spin-description {
+  color: var(--ui-text-dim);
+  font-size: var(--font-size-md);
+}
+
+.bom th,
+.bom td {
+  border: 1px solid var(--ui-border-strong);
+  padding: var(--space-2);
+  word-wrap: break-word;
+  text-align: center;
+  position: relative;
+}
+
+.dark .bom th,
+.dark .bom td {
+  border: 1px solid var(--ui-border-light);
+}
+
+.bom th {
+  background-color: var(--ui-bg-table-header);
+  background-clip: padding-box;
+  /* 对齐 Ant Table 单元格：overflow-wrap: break-word，不强制单行。
+   * 列被拖窄时「已焊接 / 装配类型」折行显示，不再被裁掉。 */
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.dark .bom th {
+  background-color: var(--ui-bg-table-header);
+}
+
+.bom tr.highlighted:nth-child(n) {
+  background-color: var(--ui-bg-table-highlight);
+}
+
+.dark .bom tr.highlighted:nth-child(n) {
+  background-color: var(--ui-bg-table-highlight);
+}
+
+.bom tr:nth-child(even) {
+  background-color: var(--ui-bg-table-even);
+}
+
+.dark .bom tr:nth-child(even) {
+  background-color: var(--ui-bg-table-even);
+}
+
+.bom tr.checked {
+  color: var(--ui-text-checked);
+}
+
+.dark .bom tr.checked {
+  color: var(--ui-text-checked);
+}
+
+/* Ant Table row-selected：选中底色用 controlItemBgActive，绿色文字是 IBOM 勾选语义，保留。 */
+.bom tbody tr.checked td {
+  background-color: var(--ui-bg-option-selected);
+}
+.bom tbody tr.checked:hover td {
+  background-color: var(--ui-bg-option-selected-hover);
+}
+
+.bom tr {
+  transition: background-color 0.2s;
+}
+/* Ant Table rowHoverBg：悬浮给背景反馈；仅「点击高亮」模式下整行才是可点的，
+ * 光标用 pointer 提示。hover 高亮模式点击行无动作，保留 default 不误导。 */
+.bom tbody tr:not(.highlighted):hover {
+  background-color: var(--ui-bg-table-row-hover);
+}
+.bom-row-click-highlight .bom tbody tr:not(.highlighted):hover {
+  cursor: pointer;
+}
+
+/* 列宽只由 colgroup 决定（fixed 布局下 th 上的 width 会覆盖 col，
+ * 拖一列就会把其它列一起挤动）。序号列保持单行，最小宽度在 table-util.js。 */
+.bom .numCol {
+  white-space: nowrap;
+}
+
+/* 长位号截断：单元格内最多 3 行，超出用 +N 徽标提示，双击浮层查看全部。
+ * 过滤时位号列只填命中项，仍保持 3 行截断；命中判定走 pcbdata，不依赖 DOM。 */
+.bom td.references {
+  position: relative;
+  max-width: 320px;
+}
+
+.bom .refs-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  line-height: 1.45;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+/* 合并态下已勾选（markedFootprints）的位号标绿：只作用在单个位号 <span> 上，
+ * 未勾选位号保持默认色。与整行 .checked（整组全勾选变绿）互补——三态部分勾选时
+ * 精确到「位号」粒度。查找高亮 <mark> 有自己的 color，优先于此处继承的绿。 */
+.bom .refs-clamp .ref-checked {
+  color: var(--ui-text-checked);
+  font-weight: 500;
+}
+
+.bom td.quantity.quantity-hit {
+  color: var(--ui-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---- Ant Badge：grouped 聚合行数量徽标 -------------------------------- */
+/* 低调化：主色半透明浅底 + 主色文字（而非实心主色底白字），弱化视觉冲击，
+ * 与 Ant Badge 的 count 语义一致但更素净。深浅主题经令牌自动适配。 */
+.ant-badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ui-accent) 15%, transparent);
+  color: var(--ui-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+/* 命中态（m/n）：m 主色加粗、n 次级灰，中间用斜杠分隔。 */
+.ant-badge-count .badge-hit {
+  color: var(--ui-accent);
+  font-weight: 700;
+}
+.ant-badge-count .badge-total {
+  color: var(--ui-text-dim);
+}
+.dark .ant-badge-count .badge-total {
+  color: var(--ui-text-dim);
+}
+/* 数量 Badge 承载在 td.quantity 内：去默认边框背景，居中。 */
+td.quantity .ant-badge-count {
+  margin: 1px 0;
+}
+
+/* ---- Ant Tag（装配类型列）：SMT/DIP 两种语义色 -------------------------- */
+/* 参考 Ant Design (<https://github.com/ant-design/ant-design>) tag/style：outlined preset 用
+ * lightColor 背景 + lightBorderColor 边框 + textColor 文字；这里沿用同名令牌。
+ * 尺寸比默认 Tag 收紧（18px 高 / 5px 横内边距），字体与表格同行一致。 */
+.ant-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--ui-chip-pad);
+  min-width: 36px;   /* 防止列被拖窄时文字撑破边框 */
+  height: var(--ui-chip-height);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-table);
+  line-height: 16px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+}
+.ant-tag-smd {
+  color: var(--tag-smd-color);
+  background: var(--tag-smd-bg);
+  border-color: var(--tag-smd-border);
+}
+.ant-tag-dip {
+  color: var(--tag-dip-color);
+  background: var(--tag-dip-bg);
+  border-color: var(--tag-dip-border);
+}
+
+/* ---- 顶栏「Net: xxx」chip ------------------------------------------------
+ * 网络选中是持续状态：常驻显示比 2 秒 toast 更可用（用户看图常超过 2 秒，
+ * 短暂提醒会迫使用户反复点击才能重新读到名字）。Ant Tag 风格，跟随主题。
+ * 标签固定 "Net:"：EDA 专有字段名（KiCad/Altium/Allegro 一致），不随语言翻译；
+ * 高亮本身已表达「在哪些走线上」，chip 只回答「叫什么」。 */
+#net-badge {
+  flex: none;
+  align-self: center;
+  margin: 0 8px;
+  gap: 4px;
+  max-width: 18rem;
+  color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-bg-menu-content));
+  border-color: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-border-light));
+}
+#net-badge[hidden] {
+  display: none;  /* .ant-tag 的 inline-flex 会覆盖 UA 的 hidden 规则 */
+}
+.net-badge-label {
+  flex: none;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+#net-badge-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+/* ---- 画布右键菜单：Ant Dropdown + Menu 风格（跟随主题） ----------------
+ * 参考 Ant Design (<https://github.com/ant-design/ant-design>)：colorBgElevated / boxShadowSecondary /
+ * itemHoverBg。挂在 #topmostdiv 下以继承 .dark.topmostdiv 令牌。 */
+.ant-dropdown {
+  position: fixed;
+  z-index: var(--z-popup);
+  min-width: 180px;
+  padding: var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  color: var(--ui-text);
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--ui-shadow-popover);
+}
+.ant-dropdown-menu-item {
+  min-height: 32px;
+  padding: 5px 12px;
+  line-height: 22px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.15s;
+  /* Ant 6 menu itemBorderRadius：选中/hover 是圆角矩形，不是直角条 */
+  border-radius: var(--radius-md);
+}
+.ant-dropdown-menu-item:hover {
+  background: var(--ui-bg-option-hover);
+}
+.ant-dropdown-menu-item:active {
+  /* 未选中项按下 = Ant controlItemBgActive(colorFill)，不是实色主按钮 */
+  background: var(--ui-bg-option-active);
+}
+.ant-dropdown-menu-item:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: -1px;
+}
+.ant-dropdown-menu-itemSelected,
+.ant-dropdown-menu-item[aria-selected="true"] {
+  color: var(--ui-accent);
+  background: var(--ui-bg-option-selected);
+}
+.ant-dropdown-menu-itemSelected:active,
+.ant-dropdown-menu-item[aria-selected="true"]:active {
+  background: var(--ui-bg-option-selected-hover);
+}
+
+/* ---- 画布右键菜单：信息头 / 二级勾选列 / 边界避让 ---- */
+.canvas-context-menu {
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(70vh, 520px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.canvas-context-menu .ctx-header {
+  padding: 6px 12px 8px;
+  min-width: 200px;
+}
+.canvas-context-menu .ctx-header-title {
+  font-weight: 600;
+  color: var(--ui-text);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.canvas-context-menu .ctx-header-line {
+  color: var(--ui-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+/* 信息行： hover 显示复制按钮；点击整行也可复制（与按钮同一入口）。
+ * 复用 Ant Button 的图标按钮令牌，.normal 态透明，hover/active 走公共色。 */
+.ctx-copy-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.ctx-copy-row:hover {
+  background: var(--ui-bg-option-hover);
+}
+.ctx-copy-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ctx-copy-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: -1px -2px -1px 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+.ctx-copy-row:hover .ctx-copy-btn,
+.ctx-copy-btn:focus-visible {
+  opacity: 1;
+}
+.ctx-copy-btn:hover {
+  background: var(--ui-bg-option-active);
+  color: var(--ui-accent);
+}
+.ctx-copy-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 分隔线公共化：右键主/次浮层、列显隐弹层都用它，不做宿主限定。 */
+.ctx-divider,
+.ui-divider {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--ui-border-light);
+}
+.canvas-context-menu .ctx-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.canvas-context-menu .ctx-color-input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+.canvas-context-menu .ctx-submenu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  position: relative;
+}
+.canvas-context-menu .ctx-submenu-arrow {
+  color: var(--ui-text-secondary);
+}
+/* 二级勾选列挂 #topmostdiv（与主菜单同级），fixed 坐标由 JS 给出：
+ * 主菜单 overflow-y:auto 会裁剪绝对定位子层，提到同级即从根上避免裁切。 */
+.ctx-submenu {
+  display: none;
+  position: fixed;
+  min-width: 168px;
+  max-height: 60vh;
+  overflow-y: auto;
+  z-index: calc(var(--z-popup) + 1);
+}
+.ctx-submenu.open {
+  display: block;
+}
+.ctx-submenu .ant-dropdown-menu-item {
+  white-space: normal;
+}
+/* ---- Ant 风格精简颜色选择器（本地 ant 6.7.2 color-picker style 对齐）----
+ * 几何照搬：面板 234 / SV 160 / 滑条 8 / 手柄 12~16 / 输入 24 / 预览 28。
+ * 语义色全部走令牌；棋盘格用 color-mix 随主题切换，不写死浅色。 */
+.ant-color-picker-float {
+  display: none;
+  position: fixed;
+  z-index: calc(var(--z-popup) + 2);
+  background: var(--ui-bg-menu-content);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--ui-shadow-popover);
+  user-select: none;
+}
+.ant-color-picker-float.open { display: block; }
+.ant-color-picker-inner-content {
+  width: 234px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2);
+  box-sizing: border-box;
+}
+.ant-color-picker-panel { display: flex; flex-direction: column; }
+.ant-color-picker-palette {
+  position: relative;
+  height: 160px;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 1px 0 rgba(0, 0, 0, 0.25);
+  cursor: crosshair;
+  outline: none;
+}
+.ant-color-picker-palette:focus-visible,
+.ant-color-picker-slider:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+.ant-color-picker-saturation {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: linear-gradient(0deg, #000, transparent),
+    linear-gradient(90deg, #fff, hsla(0, 0%, 100%, 0));
+  pointer-events: none;
+}
+.ant-color-picker-handler {
+  position: absolute;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border: 2px solid var(--cp-handle-border);
+  border-radius: 50%;
+  box-shadow: var(--cp-inset-shadow), 0 0 0 1px var(--cp-handle-ring);
+  pointer-events: none;
+  /* Ant slider.ts activeHandleStyle：悬浮/按下时圆环放大并把外圈换成主色
+   * active（colorPrimaryActive），这里用 --cp-handle-active 令牌映射。 */
+  transition: transform var(--motion-fast), box-shadow var(--motion-fast);
+}
+.ant-color-picker-palette:hover .ant-color-picker-handler,
+.ant-color-picker-palette:focus-visible .ant-color-picker-handler {
+  transform: scale(1.15);
+  box-shadow: var(--cp-inset-shadow), 0 0 0 2px var(--cp-handle-active);
+}
+.ant-color-picker-palette:active .ant-color-picker-handler {
+  transform: scale(1.3);
+  box-shadow: var(--cp-inset-shadow), 0 0 0 3px var(--cp-handle-active);
+}
+.ant-color-picker-slider-container {
+  display: flex;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.ant-color-picker-slider-group {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+}
+.ant-color-picker-slider {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  outline: none;
+}
+.ant-color-picker-slider-rail {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.ant-color-picker-hue-slider .ant-color-picker-slider-rail {
+  background: linear-gradient(90deg, red 0%, yellow 17%, lime 33%, cyan 50%,
+    blue 67%, magenta 83%, red 100%);
+}
+.ant-color-picker-alpha-slider .ant-color-picker-slider-rail {
+  background-image: linear-gradient(90deg, rgba(var(--cp-rgb, 0, 0, 0), 0) 0%,
+      rgb(var(--cp-rgb, 0, 0, 0)) 100%),
+    conic-gradient(var(--cp-check) 25%, var(--ui-bg-elevated) 0 50%,
+      var(--cp-check) 0 75%, var(--ui-bg-elevated) 0);
+  background-size: 100% 100%, 8px 8px;
+}
+.ant-color-picker-slider-handle {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--cp-handle-border);
+  border-radius: 50%;
+  box-shadow: var(--cp-inset-shadow), 0 0 0 1px var(--cp-handle-ring);
+  pointer-events: none;
+  /* Ant slider.ts：默认 scale(0.8)，focus/(gradient)active 放大并把外圈换成
+   * colorPrimaryActive。pointer-events:none 所以悬浮态由父 .slider 触发。 */
+  transition: transform var(--motion-fast), box-shadow var(--motion-fast);
+}
+.ant-color-picker-slider:hover .ant-color-picker-slider-handle,
+.ant-color-picker-slider:focus-visible .ant-color-picker-slider-handle {
+  transform: translate(-50%, -50%) scale(1.15);
+  box-shadow: var(--cp-inset-shadow), 0 0 0 2px var(--cp-handle-active);
+}
+.ant-color-picker-slider:active .ant-color-picker-slider-handle {
+  transform: translate(-50%, -50%) scale(1.3);
+  box-shadow: var(--cp-inset-shadow), 0 0 0 3px var(--cp-handle-active);
+}
+.ant-color-picker-color-block {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: conic-gradient(var(--cp-check) 25%, var(--ui-bg-elevated) 0 50%,
+    var(--cp-check) 0 75%, var(--ui-bg-elevated) 0) 0 0 / 8px 8px;
+  box-shadow: inset 0 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.ant-color-picker-color-block-inner {
+  /* 触发器里是 span：必须 block，否则宽高失效、只露棋盘格底。 */
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.ant-color-picker-float,
+.ant-color-picker-trigger {
+  --cp-check: color-mix(in srgb, var(--ui-text) 12%, var(--ui-bg-elevated));
+  /* Ant picker.ts:39-47 / slider.ts:31-88：手柄圆盘取 colorBgElevated，
+   * 外圈取 colorFillSecondary，内阴影取 colorTextQuaternary；全部走主题令牌。 */
+  --cp-handle-border: var(--ui-bg-elevated);
+  --cp-handle-ring: var(--ui-bg-option-hover);
+  /* Ant colorPrimaryActive 外圈（实色）；用户口径改为半透明主色，悬浮/按下更柔和。 */
+  --cp-handle-active: color-mix(in srgb, var(--ui-accent) 45%, transparent);
+  --cp-inset-shadow: inset 0 0 1px 0 rgba(0, 0, 0, 0.25);
+  /* Ant colorFill（预设色块 hover 外框）：浅 #f5f5f5，深 rgba(255,255,255,.18)。 */
+  --cp-preset-hover-border: var(--ui-bg-option-hover);
+}
+.dark.topmostdiv .ant-color-picker-float,
+.dark.topmostdiv .ant-color-picker-trigger {
+  --cp-inset-shadow: inset 0 0 1px 0 rgba(255, 255, 255, 0.25);
+  --cp-preset-hover-border: var(--ui-bg-option-active);
+}
+.ant-color-picker-input-container {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 格式切换：用户口径回到带边框的 Ant Select small（controlHeightSM=24 /
+ * radiusSM=4 / paddingInline 7），选项顺序仍按 ColorInput.tsx 源码 HEX/HSB/RGB。
+ * 与 borderless 版本相比，边框能让「这是下拉框」在深色面板里一眼可见。 */
+.ant-color-picker-format-wrapper {
+  position: relative;
+  flex: none;
+  width: 50px;
+}
+.ant-color-picker-format-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  width: 100%;
+  height: 24px;
+  padding: 0 4px 0 7px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  line-height: 1;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.ant-color-picker-format-select:hover { border-color: var(--ui-accent-hover); }
+.ant-color-picker-format-select:focus-visible {
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+.ant-color-picker-format-select .ant-select-arrow { flex: none; position: static; transform: none; }
+.ant-color-picker-format-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 68px;
+  padding: var(--space-2);
+  background: var(--ui-bg-menu-content);
+  background-clip: padding-box;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--ui-shadow-popover);
+  z-index: calc(var(--z-popup) + 3);
+}
+.ant-color-picker-format-dropdown.open { display: block; }
+/* 与公共 `.ui-check-item` / 装配筛选同源四态：hover=colorFillSecondary、
+ * active=colorFill、选中=colorPrimaryBg、选中 hover=colorPrimaryBgHover；
+ * 选中文字色 + 字重 500 照公共层，不另造一套“option 专用”配色。 */
+.ant-color-picker-format-option {
+  position: relative;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: var(--radius-md);
+  color: var(--ui-text);
+  font-size: 12px;
+  line-height: 22px;
+  cursor: pointer;
+  box-sizing: border-box;
+  outline: none;
+  user-select: none;
+}
+.ant-color-picker-format-option:hover { background: var(--ui-bg-option-hover); }
+.ant-color-picker-format-option:active { background: var(--ui-bg-option-active); }
+.ant-color-picker-format-option[aria-selected="true"] {
+  background: var(--ui-bg-option-selected);
+  color: var(--ui-accent);
+  font-weight: 500;
+}
+.ant-color-picker-format-option[aria-selected="true"]:hover {
+  background: var(--ui-bg-option-selected-hover);
+}
+.ant-color-picker-format-option[aria-selected="true"]:active {
+  background: color-mix(in srgb, var(--ui-accent) 50%, var(--ui-bg-option-selected-hover));
+}
+.ant-color-picker-format-option:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+/* input.ts:25-38,68-93：输入框 gap=marginXXS(4)，数字框 font 12 / line-height 22 /
+ * paddingInlineStart=paddingXXS(2)；输入框本体高 controlHeightSM=24。 */
+.ant-color-picker-input {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  align-items: center;
+}
+/* ColorSteppers.tsx = InputNumber size=small；input.ts:25-38 规定 font 12 /
+ * line-height 22 / paddingInlineStart 2。RGB/HSB/alpha 右侧
+ * 箭头来自 input-number/style/index.ts:206-253，hover/focus-within 才展开。 */
+.ant-color-picker-steppers {
+  position: relative;
+  display: flex;
+  /* 统一固定 40px：4 个数值格（RGB/HSB 3 格 + alpha 1 格）同宽，内容区
+   * 40-2(padding)-2(border)=36px，足够完整显示 "100%"（tabular 12px ≈ 32px）。 */
+  flex: 0 0 40px;
+  width: 40px;
+  align-items: center;
+  min-width: 0;
+  height: 24px;
+}
+.ant-color-picker-input-number,
+.ant-color-picker-alpha-value {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 24px;
+  /* Ant input.ts:30-32：paddingInlineStart=2 / paddingInlineEnd=0。步进箭头是
+   * 绝对定位浮层（hover 才显现），隐藏时不占控件；按源码留 0 右 padding，
+   * 让 37px 小格能完整显示 "100%"（3 位数 + %）。 */
+  padding: 0 0 0 2px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  line-height: 22px;
+  box-sizing: border-box;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+  -moz-appearance: textfield;
+  font-variant-numeric: tabular-nums;
+}
+.ant-color-picker-steppers .ant-input-number-actions {
+  position: absolute;
+  right: 0;
+  top: 0;
+  /* Ant token 是 16px；颜色面板每格仅 ~37px，16px 会盖住最后一位/%，
+   * 收到 10px 保证 hover 时三位数数值与百分号仍完整可见。 */
+  width: 10px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  border-left: 1px solid var(--ui-border-light);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--ui-bg-elevated);
+  opacity: 0;
+  transition: opacity var(--motion-mid);
+}
+.ant-color-picker-steppers:hover .ant-input-number-actions,
+.ant-color-picker-steppers:focus-within .ant-input-number-actions { opacity: 1; }
+.ant-input-number-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 50%;
+  min-width: 0;
+  height: 50%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-dim);
+  cursor: pointer;
+}
+.ant-input-number-action + .ant-input-number-action {
+  border-top: 1px solid var(--ui-border-light);
+}
+.ant-input-number-action:hover:not(:disabled) {
+  height: 60%;
+  background: var(--ui-bg-option-hover);
+  color: var(--ui-accent);
+}
+.ant-input-number-action:disabled {
+  color: var(--ui-text-dim);
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ant-color-picker-input-number:hover,
+.ant-color-picker-alpha-value:hover,
+.ant-color-picker-hex-affix:hover { border-color: var(--ui-accent-hover); }
+.ant-color-picker-input-number:focus,
+.ant-color-picker-alpha-value:focus,
+.ant-color-picker-hex-affix:focus-within {
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+.ant-color-picker-steppers.ant-color-picker-alpha-input {
+  /* Ant colorPickerAlphaInputWidth=44，但要与数值格统一宽度显示 3 位 %，
+   * 与 RGB/HSB 一样固定 40px；margin-inline-start 保持 marginXXS=4。 */
+  flex: 0 0 40px;
+  margin-left: 4px;            /* marginInlineStart: marginXXS */
+}
+.ant-color-picker-alpha-value { flex: 1; }
+/* ColorHexInput.tsx:40-47 的 prefix 在 Input 内部；affix wrapper 由 input.ts:82-93
+ * 定义 padding 0 paddingXS(8)、prefix 取 colorTextPlaceholder。 */
+.ant-color-picker-hex-affix {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-input);
+  box-sizing: border-box;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.ant-color-picker-hex-prefix {
+  flex: none;
+  margin-right: 4px;
+  color: var(--ui-text-placeholder);
+  font-size: 12px;
+  line-height: 22px;
+}
+.ant-color-picker-hex-input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  line-height: 22px;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+/* 全局 input[type=text]:focus / .dark input[type=text]:focus 会给内层输入加
+ * 边框与深色背景（实测深色变成 rgb(51,51,51)）。Ant 只有 affix wrapper 有框，
+ * 内层 Input 永远透明；用更高特异性覆盖，焦点环仍由 affix:focus-within 绘制。 */
+.ant-color-picker-float .ant-color-picker-hex-affix .ant-color-picker-hex-input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+}
+/* 预设色板：ColorPickerPanel.tsx:99-104 的 Picker → Divider → Presets 次序
+ * 不变，底栏仍是额外提交区。本项目按用户口径用**一个**「预设配色」折叠项，
+ * 内部按 ColorPresets.tsx 分 4 组且各自可折叠；折叠头样式取 style/presets.ts:27-36：
+ * padding 0 / chevron colorTextQuaternary / colorText 标题 / 22px fontHeightSM，
+ * 不做深色卡片、不加边框，避免和面板背景割裂。 */
+.ant-color-picker-presets {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ui-border-light);
+}
+.ant-color-picker-presets-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start; /* 覆盖全局 button 居中 */
+  gap: 2px;
+  width: 100%;
+  height: 22px;                /* Ant fontHeightSM，覆盖 --control-h-md */
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+.ant-color-picker-presets-toggle .ant-select-arrow {
+  flex: none;
+  position: static;
+  transform: none;
+  color: var(--ui-text-dim);
+  transition: transform var(--motion-fast);
+}
+.ant-color-picker-presets-toggle[aria-expanded="true"] .ant-select-arrow {
+  transform: rotate(90deg);
+}
+.ant-color-picker-presets-toggle:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+/* 任何交互态都不染色：和下方分组头完全同款，避免浮出一块深/浅背景。 */
+.ant-color-picker-presets-toggle:hover,
+.ant-color-picker-presets-toggle:active,
+.ant-color-picker-presets-toggle:focus {
+  background: transparent;
+  box-shadow: none;
+}
+/* 展开区加高度上限，32 色不把浮层撑出视口；滚动条走 Ant 边框色，不抢视觉。 */
+.ant-color-picker-presets-panel {
+  display: none;
+  padding-top: 8px;
+  max-height: 240px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border) transparent;
+}
+.ant-color-picker-presets-panel.open { display: block; }
+.ant-color-picker-presets-panel::-webkit-scrollbar { width: 6px; }
+.ant-color-picker-presets-panel::-webkit-scrollbar-track { background: transparent; }
+.ant-color-picker-presets-panel::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border-radius: 3px;
+}
+.ant-color-picker-presets-group + .ant-color-picker-presets-group { margin-top: 4px; }
+/* 分组头与外层「预设配色」用同一套透明折叠头：button 但无背景/边框，
+ * 覆盖全局 button 的 --control-h-md / 居中 / --ui-bg-button。 */
+.ant-color-picker-presets-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  width: 100%;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+.ant-color-picker-presets-group-header:hover,
+.ant-color-picker-presets-group-header:active,
+.ant-color-picker-presets-group-header:focus {
+  background: transparent;
+  box-shadow: none;
+}
+.ant-color-picker-presets-group-header:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+.ant-color-picker-presets-group-header .ant-select-arrow {
+  flex: none;
+  position: static;
+  transform: none;
+  color: var(--ui-text-dim);
+  transition: transform var(--motion-fast);
+}
+.ant-color-picker-presets-group-header[aria-expanded="true"] .ant-select-arrow {
+  transform: rotate(90deg);
+}
+.ant-color-picker-presets-group-body { display: none; padding: 6px 0; }
+.ant-color-picker-presets-group.open > .ant-color-picker-presets-group-body { display: block; }
+/* `.dark button` (0,1,1) 比单个类选择器更强，深色下会把透明头刷成 #141414；
+ * 提高特异性并覆盖全部交互态，确保深浅主题折叠头与面板同色、无背景块。 */
+.ant-color-picker-float .ant-color-picker-presets-toggle,
+.ant-color-picker-float .ant-color-picker-presets-toggle:hover,
+.ant-color-picker-float .ant-color-picker-presets-toggle:active,
+.ant-color-picker-float .ant-color-picker-presets-toggle:focus,
+.ant-color-picker-float .ant-color-picker-presets-group-header,
+.ant-color-picker-float .ant-color-picker-presets-group-header:hover,
+.ant-color-picker-float .ant-color-picker-presets-group-header:active,
+.ant-color-picker-float .ant-color-picker-presets-group-header:focus {
+  background: transparent;
+}
+.ant-color-picker-presets-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ant-color-picker-presets-color.ant-color-picker-color-block {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-width: 0;                /* 覆盖全局 button{min-width:--control-h-md}，否则被撑成 32×24 */
+  min-height: 0;
+  aspect-ratio: 1 / 1;         /* Ant colorPickerPresetColorSize：严格正方形 */
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+/* Ant colorFill：浅色 #f5f5f5≈6% 黑，深色 rgba(255,255,255,.18)。 */
+.ant-color-picker-presets-color::before {
+  content: "";
+  box-sizing: border-box;
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  transition: border-color var(--motion-fast);
+}
+.ant-color-picker-presets-color:hover::before {
+  border-color: var(--cp-preset-hover-border);
+}
+.ant-color-picker-presets-color:focus-visible::before { border-color: var(--ui-accent); }
+/* style/presets.ts:78-107：勾选只用 ::after，不加主色描边。
+ * 尺寸 = size/13*5 × size/13*8（24px → 9.23×14.77），左偏移 21.5%。 */
+.ant-color-picker-presets-color::after {
+  content: "";
+  box-sizing: border-box;
+  position: absolute;
+  top: 50%;
+  left: 21.5%;
+  display: table;
+  width: 9.23px;
+  height: 14.77px;
+  border: 2px solid #fff;
+  border-top: 0;
+  border-left: 0;
+  opacity: 0;
+  transform: rotate(45deg) scale(0) translate(-50%, -50%);
+  pointer-events: none;
+  transition: transform var(--motion-fast), opacity var(--motion-fast);
+}
+.ant-color-picker-presets-color.checked::after {
+  opacity: 1;
+  border-color: #fff;
+  transform: rotate(45deg) scale(1) translate(-50%, -50%);
+}
+.ant-color-picker-presets-color.bright::after { border-color: rgba(0, 0, 0, 0.45); }
+/* 取消/确定：Ant Button small（24px / 7px inline padding / radiusSM=4）。
+ * primary 取 colorPrimary/Hover/Active，default 取 colorBorder + 主色文字。 */
+.ant-color-picker-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ui-border-light);
+}
+.ant-color-picker-footer .ant-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+/* 主按钮的底色/交互态已提为全局 .ant-btn.ant-btn-primary */
+/* 触发器：右键菜单行尾与 netlist 色块共用同一 Ant ColorPicker trigger 观感。 */
+.ant-color-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-input);
+  color: var(--ui-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.ant-color-picker-trigger:hover { border-color: var(--ui-accent-hover); }
+.ant-color-picker-trigger:active { border-color: var(--ui-accent-active); }
+.ant-color-picker-trigger:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+.ant-color-picker-trigger .ant-color-picker-color-block { width: 16px; height: 16px; }
+
+/* ---- 公共状态型 checkbox 列表项（util.js 的 IBOM.ui.createItem）---------
+ * 右键勾选列 / 表头列显隐 / 装配筛选共用同一套三态视觉与焦点规范。
+ * 公共层只放结构与状态编码；尺寸/选中底由宿主类覆盖（Ant 不同宿主的
+ * option-selected 语义不同：菜单项无底，Select 多选选项保留浅主色底）。 */
+.ui-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  transition: background-color var(--motion-mid);
+}
+/* Ant Menu itemMarginBlock：相邻勾选项留细缝，连续选中不粘成一片。 */
+.ui-check-item + .ui-check-item {
+  margin-top: 2px;
+}
+.ui-check-item .ui-checkbox-wrapper {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0; /* 提高 specificity：覆盖全局 .ant-checkbox-wrapper 的 margin-top:8px */
+  gap: 0;
+  pointer-events: none; /* 方块仅作状态显示，交互交给整行；避免 label 双触发 */
+}
+.ui-check-input {
+  pointer-events: none;
+}
+.ui-check-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 三态只编码一次：checkbox + 文字变色，不再叠整行背景（Ant Menu checkable
+ * 语义）。Select 多选的浅主色底由宿主 .assembly-filter-item[aria-selected] 提供。 */
+.ui-check-item[aria-checked="true"] .ui-check-label,
+.ui-check-item[aria-checked="mixed"] .ui-check-label {
+  color: var(--ui-accent);
+}
+.ui-check-item[aria-checked="true"] .ui-check-label {
+  font-weight: 500;
+}
+.ui-check-item.ui-check-disabled {
+  opacity: var(--ui-disabled-opacity);
+  cursor: not-allowed;
+}
+.ui-check-item:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+/* 右键菜单宿主的实例级差异：整行 32px 高与圆角由 .ant-dropdown-menu-item 提供。 */
+.canvas-context-menu .ui-check-item {
+  min-height: 32px;
+}
+
+/* 装配列单元格：居中，Tag 与单元格留白；列宽不足时 Tag 收缩不溢出。 */
+.bom td.assembly {
+  width: 64px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bom td.assembly .ant-tag {
+  max-width: 100%;
+}
+
+.bom .refs-more {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  padding: 0 var(--ui-chip-pad);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  background: var(--ui-accent);
+  color: var(--ui-text-on-accent);
+  pointer-events: none;
+}
+
+
+.bom th .sortmark {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  margin-top: -5px;
+  border-width: 5px;
+  border-style: solid;
+  border-color: transparent transparent var(--ui-text-dim) transparent;
+  transform-origin: 50% 85%;
+  transition: opacity 0.2s, transform 0.4s;
+}
+/* Ant Table sorter active：箭头取 colorPrimaryBorder，深浅主题共用令牌。 */
+.bom th .sortmark.asc,
+.bom th .sortmark.desc {
+  border-bottom-color: var(--ui-border-primary);
+}
+
+.bom th .sortmark.none {
+  opacity: 0;
+}
+
+.bom th .sortmark.desc {
+  transform: rotate(180deg);
+}
+
+.bom th:hover .sortmark.none {
+  opacity: 0.5;
+}
+
+.bom .bom-checkbox {
+  /* 列宽由 colgroup 控制（fixed 布局）；此值仅作兜底，与 table-util.js 的
+     最小列宽一致：13px 勾选框 + 左右各 4px + 单元格 padding。表头中文折行显示。 */
+  width: 26px;
+  position: relative;
+  user-select: none;
+  -moz-user-select: none;
+}
+
+/* 勾选列（已焊接/空贴等）表头必须 sticky 固定：.bom .bom-checkbox 的
+ * position:relative 特异性高于 .bom th 的 position:sticky，会把表头的
+ * sticky 覆盖成 relative，导致动态勾选列表头随内容滚动。此处显式覆盖回
+ * sticky，保证与其它列表头一致固定。 */
+.bom th.bom-checkbox {
+  position: sticky;
+  top: 0;
+}
+
+/* 勾选列表头提示已改用全局 Ant tooltip（initAntFeedback 拦截 title），
+ * 原 CSS 伪元素气泡（硬编码英文 + 1s 延迟）已移除，避免双提示冲突。 */
+
+/* 布局：纯 Flex 分栏，根除 float+split.js 带来的高度塌陷/滚动条问题。
+   高度链：html/body(height:100%) → .topmostdiv(height:100%) → #bot(flex:1,min-height:0)。
+   铁律：flex 子项必须 min-width/min-height:0，画布容器 overflow:hidden，
+   只有 BOM 表格区允许 overflow-y:auto。 */
+.split {
+  box-sizing: border-box;
+  background-color: inherit;
+  overflow: hidden;
+}
+
+/* 内容区 #bot：flex 行/列容器，方向由 JS 切换。子项收缩不撑破。 */
+#bot {
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 分栏单元（BOM 面板 / 画布面板 / 顶层 / 底层）默认 flex 伸缩，
+   具体方向与比例由 JS 通过内联样式控制。 */
+#bomdiv,
+#canvasdiv,
+#frontcanvas,
+#backcanvas {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* BOM 面板：flex 纵向布局，搜索栏/表头独占固定空间，仅 .bom-scroll 滚动。 */
+#bomdiv {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Ant Table(scroll.y) 形态：表头与表体拆成两张同宽表，只有 .bom-body 滚动。
+ * 表头不再 sticky/抢层级，也不再被 toolbar 的堆叠上下文牵连。 */
+.bom-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+.bom-header {
+  flex: none;
+  overflow: hidden;
+  /* 与表体滚动条等宽，由 JS 测量后写入，保证两表列对齐。 */
+  padding-right: var(--bom-scrollbar-w, 8px);
+}
+
+.bom-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  /* 列最小宽度之和 > 面板宽度时横向滚动（Ant Table scroll.x），
+   * 不再把勾选框压出单元格；表头平移由 syncBomHeaderScroll 跟进。 */
+  overflow-x: auto;
+  scrollbar-gutter: stable;
+}
+
+.bom-body .bom {
+  margin-top: 0;
+}
+
+/* 画布面板：flex 容器，承载顶层/底层两个画布。 */
+#canvasdiv {
+  display: flex;
+}
+
+/* 画布容器显式底色：不再透明继承页面 --ui-bg，深浅主题各有独立板图底色。 */
+#frontcanvas,
+#backcanvas {
+  background-color: var(--pcb-surface);
+}
+
+/* 分栏拖拽条：视觉 4px（比原 6px 细 1/3），透明命中区仍为 8px。
+ * 参考 Ant Splitter：splitBarSize(细条) 与 splitTriggerSize(命中区) 分离。 */
+.split-gutter {
+  flex: 0 0 4px;
+  position: relative;
+  background-color: var(--ui-bg-gutter);
+  transition: background-color var(--motion-fast);
+  touch-action: none;
+}
+.split-gutter::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+}
+.split-gutter[data-direction="column"]::before {
+  inset: -2px 0;
+}
+.split-gutter[data-direction="row"] {
+  cursor: ew-resize;
+}
+.split-gutter[data-direction="column"] {
+  cursor: ns-resize;
+}
+.split-gutter:hover,
+.split-gutter.dragging {
+  /* Ant Splitter hover/active 走浅主色，不用实心主色盖住画布。 */
+  background-color: var(--ui-bg-option-selected);
+}
+
+input[type=text]:focus {
+  background-color: var(--ui-bg-input-focus);
+  border: 1px solid var(--ui-border-focus);
+}
+
+.dark input[type=text]:focus {
+  background-color: var(--ui-border-dark);
+  border: 1px solid var(--ui-border-light);
+}
+
+/* 查找命中：对齐 Ant Typography `mark`（typography/style/mixins.ts）。
+ * Ant 只给浅黄底 + padding:0，文字色继承正文。旧实现 padding:2px + 8px
+ * 圆角把 inline 盒撑到 18px（正文 12px / 行高 17.4px），合并位号一命中
+ * 就把整行从 28px 顶到 37px。这里保持 padding:0、line-height:inherit，
+ * 只改背景/圆角，行盒高度不变；深浅主题都由令牌接管。 */
+mark.highlight {
+  background-color: var(--ui-bg-mark);
+  /* UA 样式表给 mark 显式写了 color:black（不是继承），必须显式重置，
+     否则深色主题下浅色文字旁边的命中片段会变成黑字难读。 */
+  color: inherit;
+  padding: 0;
+  line-height: inherit;
+}
+
+/* 顶栏图标按钮（导出/清单/设置）：Ant 图标按钮风格。
+ * 图标为内联 SVG（currentColor），hover 时文字+图标一并变主色。 */
+.menubtn,
+.statsbtn,
+.iobtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background-color: var(--ui-bg-menubtn);
+  color: var(--ui-text);
+  transition: color var(--motion-mid), border-color var(--motion-mid),
+    background-color var(--motion-mid);
+}
+.menubtn:hover,
+.statsbtn:hover,
+.iobtn:hover {
+  color: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);  /* Ant colorPrimaryHover，不是 colorPrimary */
+}
+.menubtn:focus-visible,
+.statsbtn:focus-visible,
+.iobtn:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+.menubtn svg,
+.statsbtn svg,
+.iobtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 全屏按钮：顶栏独立图标按钮（非下拉），对齐 .menu/.button-group 的间距。 */
+#fullscreenToggleBtn {
+  margin: 0.4rem 0.4rem 0.4rem 0;
+}
+
+.visbtn {
+  background: transparent;
+  border: none;
+  color: var(--ui-text-dim);
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  transition: color var(--motion-fast), background-color var(--motion-fast);
+}
+.visbtn:hover {
+  color: var(--ui-accent-hover);
+  background-color: var(--ui-bg-option-hover);
+}
+.visbtn:focus-visible,
+.ant-tree-switcher:focus-visible,
+.settings-close:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+
+/* 列显隐下拉：Ant Dropdown 同款表面（colorBgElevated + 1px 边框 +
+ * boxShadowSecondary 三层投影），左侧自定义 checkbox + 列名纵向排列。
+ * 表头已拆成独立表且 .bom-header/.bom-scroll 都 overflow:hidden，
+ * 绝对定位弹层会被裁剪；故挂到 #topmostdiv 用 fixed 定位（坐标由 JS 给出），
+ * 既能继承 .dark.topmostdiv 令牌，又不受父级 overflow 裁剪。 */
+#vismenu-content {
+  position: fixed;
+  left: 0;
+  top: 0;
+  font-family: var(--font-ui);
+  min-width: 180px;
+  padding: var(--space-2);  /* Ant Dropdown menu 内边距 4px */
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ui-text);
+  background-color: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--ui-shadow-popover);
+  z-index: var(--z-popover);
+  max-height: 85vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#vismenu-content.open {
+  display: flex;
+}
+/* 选项行 = 公共 .ui-check-item 实例；宿主只给尺寸/字号/指针，状态色由公共层负责。 */
+#vismenu-content .ui-check-item {
+  padding: 4px 6px;
+  font-size: var(--font-size-sm);
+  color: var(--ui-text);
+  cursor: pointer;
+  user-select: none;
+}
+/* hover/active 走 Ant Dropdown option 令牌，与装配筛选弹窗同口径。 */
+#vismenu-content .ui-check-item:hover {
+  background-color: var(--ui-bg-option-hover);
+}
+#vismenu-content .ui-check-item:active {
+  background-color: var(--ui-bg-option-active);
+}
+
+.stats {
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  table-layout: fixed;
+  width: 100%;
+  min-width: 450px;
+}
+
+.stats td {
+  border: 1px solid var(--ui-border-strong);
+  padding: var(--space-2);
+  word-wrap: break-word;
+  text-align: center;
+  position: relative;
+}
+
+#checkbox-stats div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#checkbox-stats .bar {
+  background-color: var(--ui-bg-progress);
+  border-radius: var(--radius-pill);  /* Ant Progress lineBorderRadius */
+}
+
+.menu {
+  position: relative;
+  display: inline-block;
+  margin: 0.4rem 0.4rem 0.4rem 0;
+}
+
+.menu-content {
+  font-size: var(--font-size-sm);
+  text-align: left;
+  font-weight: normal;
+}
+
+/* 悬浮下拉（导出/清单）：Ant Popover 形态，click 触发（.open class 控制）。
+ * 与 Ant Popover 一致：圆角弹层、投影、可选箭头（用小三角伪元素）。 */
+.menu > .menu-content:not(.settings-drawer-body) {
+  display: none;
+  position: absolute;
+  background-color: var(--ui-bg-menu-content);
+  right: 0;
+  margin-top: 8px;   /* 与触发按钮之间留 8px 间隙，容纳 Popover 箭头 */
+  min-width: 300px;
+  box-shadow: var(--ui-shadow-popover);
+  border-radius: var(--radius-lg);
+  z-index: var(--z-popover);
+  padding: var(--space-4);  /* Ant Popover innerPadding 12px */
+  max-height: 85vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+/* Popover 箭头：Ant Popover 圆角箭头，与弹窗同背景色、融为一体（无间隔）。
+ * 采用 Ant placementArrow 同款实现：clip-path polygon 圆角三角，背景取
+ * --ui-bg-menu-content（与弹层同色），作为弹层伪元素随宿主绘制，无需额外
+ * z-index。箭头贴弹层顶边向上凸出（height 8px 填满 margin-top 间隙），
+ * 底部与弹层顶边平齐，视觉上箭头与弹层是同一块圆角表面。 */
+.menu.open::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 13px;
+  width: 16px;
+  height: 8px;
+  background: var(--ui-bg-menu-content);
+  clip-path: polygon(2.3px 100%, 50% 2.3px, 13.7px 100%, 2.3px 100%);
+  pointer-events: none;
+}
+
+.menu.open > .menu-content:not(.settings-drawer-body) {
+  display: block;
+}
+
+/* 设置抽屉：右侧滑出 + 遮罩（Ant Drawer 形态）。
+ * .settings-drawer.open 时展示；遮罩点击或 ESC 关闭（无头部关闭按钮）。 */
+.settings-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-popup);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.settings-drawer.open {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.settings-drawer-mask {
+  position: absolute;
+  inset: 0;
+  background: var(--ui-mask);
+  opacity: 0;
+  transition: opacity var(--motion-slow) ease;
+}
+
+.settings-drawer.open .settings-drawer-mask {
+  opacity: 1;
+}
+
+.settings-drawer-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  /* Ant Drawer 默认宽度 378px：行级 scope 徽标 + 滑块/色块/开关同排不换行。 */
+  width: 378px;
+  max-width: 90vw;
+  background: var(--ui-bg-menu-content);
+  box-shadow: -8px 0 24px 0 var(--ui-shadow);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  opacity: 0;
+  transition: transform var(--motion-slow) ease, opacity var(--motion-slow) ease;
+}
+
+.settings-drawer.open .settings-drawer-panel {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+.settings-drawer-header {
+  display: flex;
+  align-items: center;
+  /* 头部不设关闭按钮：点遮罩或按 ESC 即可关闭。
+   * 右侧快捷项对应 Drawer `extra` 插槽（标题栏右侧），因此主题/语言切换
+   * 从独立的 actions 行并入标题栏，省出一整行高度。 */
+  gap: var(--space-2);
+  padding: 0 var(--space-4) 0 var(--space-4);
+  height: 56px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--ui-border-light);
+}
+
+.settings-drawer-title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.settings-close {
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ui-text);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+/* Ant CloseOutlined：1024 viewBox，图标按控件高度缩放，不靠字体字形。 */
+.settings-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.settings-close:hover {
+  background: var(--ui-bg-hover);
+}
+
+/* 标题栏右侧快捷项（Ant Drawer `extra`）：主题 / 语言切换，并入 header
+ * 后省去原来的整行 actions；与标题之间用 margin-left:auto 推到最右。 */
+.settings-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+.settings-header-actions .ant-btn {
+  height: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+}
+.settings-header-actions .ant-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.settings-header-actions .ant-btn-icon {
+  width: var(--control-h-sm);
+  padding: 0;
+}
+
+/* 语言按钮带「中/EN」短标，宽度自适应（图标 + 文本）。 */
+.ant-btn-lang {
+  gap: 4px;
+  padding: 0 10px;
+}
+.ant-btn-lang span {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+.settings-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-3);
+}
+
+/* Segmented 分段控件（Ant Segmented 风格）：视图布局组内的 BOM 模式/
+ * 画布层/布局三组单选按钮，用主色表达选中态。 */
+.bom-mode-segmented {
+  position: relative;
+  display: flex;
+  width: 100%;
+  margin-top: var(--space-2);
+  background: var(--ui-bg-input);
+  border-radius: var(--radius-lg);
+  padding: 2px;
+  box-sizing: border-box;
+  gap: 2px;
+}
+
+/* Segmented item（Ant itemColor → itemHoverColor / itemSelectedColor）：
+ * 选中态的「白底 thumb」由组内的 .seg-thumb 统一绘制并滑动，按钮自身
+ * 不再画背景，避免切换时出现两个重叠的选中底。 */
+.seg-btn {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  height: 28px;
+  border: none;
+  border-color: transparent;  /* Ant Segmented item 无边框，计算值不随文字色变 */
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  cursor: pointer;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--motion-mid), color var(--motion-mid);
+}
+
+/* hover/active 只作用于未选中项，与 Ant `:not(-item-selected):hover` 一致。 */
+.seg-btn:not(.seg-active):hover {
+  background: var(--seg-hover-bg);
+  color: var(--ui-text);
+}
+.seg-btn:not(.seg-active):active:not(:disabled) {
+  background: var(--seg-active-bg);
+  color: var(--ui-text);
+}
+
+.seg-btn.seg-active {
+  background: transparent;
+  color: var(--seg-active-color);
+  box-shadow: none;
+}
+
+/* 滑动 thumb：Ant Segmented 的 -thumb-motion 使用 transform + width 缓动。 */
+.button-group > .seg-thumb,
+.mark-when-segmented > .seg-thumb,
+.bom-mode-segmented > .seg-thumb {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  top: 2px;
+  width: 0;
+  height: 0;
+  border-radius: var(--radius-sm);
+  background: var(--seg-thumb-bg);
+  box-shadow: var(--seg-thumb-shadow);
+  pointer-events: none;
+  transform: translateX(0);
+  transition: transform var(--motion-slow) var(--motion-ease-in-out),
+    width var(--motion-slow) var(--motion-ease-in-out),
+    height var(--motion-slow) var(--motion-ease-in-out),
+    top var(--motion-slow) var(--motion-ease-in-out);
+}
+/* 首次定位与 resize 不走动画，避免页面加载时 thumb 从左上角飞入。 */
+.seg-thumb-no-motion > .seg-thumb {
+  transition: none;
+}
+
+/* 顶栏分段组（画布层 / 视图组成 / 排列方向 / BOM 行模式）：Ant Segmented 复刻。
+ * 对齐 Ant Design 5 Segmented：浅灰圆角容器 + 内衬白底 thumb 浮动选中态
+ * （非主色实色填充）。选中项 = 白底 + 阴影 + 主色文字，未选中 = 次色文字。 */
+.button-group {
+  position: relative;                  /* 滑动 thumb 的定位基准 */
+  display: inline-flex;
+  align-items: center;
+  margin: 0.4rem 0.4rem 0.4rem 0;
+  padding: 1px;                        /* 1px 边框 + 1px padding = Ant trackPadding 2px */
+  box-sizing: border-box;
+  vertical-align: middle;
+  font-size: 0; /* 消除按钮间 inline 空白 */
+  background: var(--seg-bg);           /* colorBgLayout 浅灰 */
+  border: 1px solid var(--seg-border); /* 借 Ant colorBorder 补分组轮廓 */
+  border-radius: var(--radius-md);     /* Segmented 6px（Ant borderRadius） */
+}
+
+/* 组内按钮：无边框透明，独立圆角（thumb 形态），统一 32px 高。 */
+.button-group .seg-btn {
+  flex: none;
+  height: calc(var(--control-h-md) - 4px);
+  padding: 0 10px;
+  border: none;
+  border-color: transparent;          /* 简写 border:none 会重置色为 currentColor */
+  border-radius: var(--radius-sm);     /* Ant borderRadiusSM 4px */
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  transition: background-color var(--motion-mid), color var(--motion-mid);
+}
+
+/* 图标分段按钮（视图/方向组）：固定宽高，图标居中。 */
+.button-group .seg-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--control-h-md) - 4px);
+  height: calc(var(--control-h-md) - 4px);
+  padding: 0;
+}
+
+/* 选中态：文字走 --seg-active-color，底色/阴影由 .seg-thumb 承担。 */
+.button-group .seg-btn.seg-active,
+.button-group .seg-icon.seg-active {
+  color: var(--seg-active-color);
+}
+
+/* 禁用态：仅 BOM 时方向组不可用，半透明 + 禁止点击。 */
+.button-group .seg-btn:disabled {
+  opacity: var(--ui-disabled-opacity);
+  cursor: not-allowed;
+  color: var(--ui-text-secondary);
+  background: transparent;
+}
+.button-group .seg-btn:disabled:hover {
+  color: var(--ui-text-secondary);
+  background: transparent;
+}
+
+/* 顶栏图标分段组与设置齿轮的间距统一 */
+#bomcontrols {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* 设置项内的小标签（如「合并BOM」专属标记）。位于开关左侧，与开关由
+ * .ant-form-control 的 gap 统一控制间距，自身不再带外边距。 */
+.menu-tag {
+  display: inline-block;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  vertical-align: middle;
+}
+
+/* 丝印父子开关：子项整行缩进，父层关闭时走下方 .menu-label-disabled 统一灰显 */
+/* 「勾选后标记为」单选行：Ant Radio 视觉（勾选标记选择）。 */
+.radio-container {
+  margin: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  color: var(--ui-text);
+}
+.radio-container input[type="radio"] {
+  accent-color: var(--ui-accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* 设置抽屉内的 Segmented 单选组合（勾选后标记为 / 高亮第一引脚）。
+ * 视觉与顶栏 .button-group 统一：浅灰圆角容器 + 内衬白底 thumb 浮动选中态
+ * （Ant Design 5 Segmented 风格），仅尺寸缩到 --control-h-sm（24px）。 */
+.mark-when-segmented {
+  position: relative;                  /* 滑动 thumb 的定位基准 */
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 1px;
+  box-sizing: border-box;
+  background: var(--seg-bg);           /* colorBgLayout 浅灰 */
+  border: 1px solid var(--seg-border); /* 与顶栏分段组同一轮廓 */
+  border-radius: var(--radius-md);     /* Segmented 6px（Ant borderRadius） */
+}
+.mark-when-segmented .seg-btn {
+  flex: none;
+  height: calc(var(--control-h-sm) - 4px);  /* 20px，容器 24px 减 2*2px 内衬 */
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-sm);     /* Ant borderRadiusSM 4px */
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--motion-mid), color var(--motion-mid);
+}
+.mark-when-segmented .seg-btn.seg-active {
+  color: var(--seg-active-color);
+}
+
+.topmostdiv {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  /* 每种可见元素一个独立令牌，UI 里没有"父颜色"：
+     edge(轮廓/弧线)、polygon(实心图形)、text(文字) 三者各自可调。
+     .topmostdiv 与 inline 覆盖同层，避免 :root 的 var() 在声明处固定。 */
+  /* 丝印/装配/DNP 每条可见元素一个令牌；深色值由 .dark.topmostdiv 覆盖。 */
+  background-color: var(--ui-bg);
+  transition: background-color 0.3s;
+  overflow: hidden;
+  position: relative;  /* 供收起按钮绝对定位叠加 */
+}
+
+#top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  /* 顶栏是独立区域色（colorBgContainer），不再靠透明继承；底边用普通边框
+   * 而非 --ui-border-light（浅色 #f0f0f0 在白底上几乎不可见）。 */
+  background-color: var(--ui-bg-header);
+  border-bottom: 1px solid var(--ui-border);
+}
+
+#fileinfodiv {
+  flex: 20rem 1 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+
+#bomcontrols {
+  display: flex;
+  flex-direction: row;
+}
+
+#bomcontrols>* {
+  flex-shrink: 0;
+}
+
+/* 滚动条：对齐 Ant Design 6.7.2（date-picker/style/panel.ts）——
+ * 8px 宽、透明轨道、thumb 用 colorTextTertiary、圆角 borderRadiusSM，
+ * Firefox 用 scrollbar-width:thin + scrollbar-color。颜色直接引用主题令牌，
+ * 深浅色切换自动跟随，不再需要独立的 scrollbar 色板。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-text-dim) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ui-text-dim);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-text);
+}
+
+/* 关于区：三行结构（自有版本 / 上游 InteractiveHtmlBom / UI 参考 Ant Design）。
+ * 每行独立成行，避免一行塞多徽标在窄抽屉里折行错位；徽标沿用 Ant Tag outlined。 */
+.about-credit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+}
+.about-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 18px;
+}
+.about-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-link);
+  text-decoration: none;
+}
+.about-github:hover span { text-decoration: underline; }
+.about-github .about-icon-github { width: 14px; height: 14px; flex-shrink: 0; }
+.about-line-reference {
+  color: var(--ui-text-dim);
+  text-decoration: none;
+}
+.about-line-reference:hover { color: var(--ui-text-link); text-decoration: underline; }
+.about-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ui-chip-pad);
+  min-height: var(--ui-chip-height);
+  border: 1px solid var(--ui-border-light);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ui-text-dim);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+}
+.about-badge-self {
+  color: var(--ui-accent);
+  border-color: color-mix(in srgb, var(--ui-accent) 35%, transparent);
+}
+
+a {
+  color: var(--ui-text-link);
+}
+
+.dark a {
+  color: var(--ui-text-link);
+}
+
+#frontcanvas,
+#backcanvas {
+  touch-action: none;
+}
+
+.placeholder {
+  border: 1px dashed #9f9fda !important;
+  background-color: #edf2f7 !important;
+}
+
+.dragging {
+  z-index: var(--z-dropdown);
+}
+
+.dark .dragging>table>tbody>tr {
+  background-color: var(--ui-bg);
+}
+
+.dark .placeholder {
+  filter: invert(1);
+}
+
+.column-spacer {
+  top: 0;
+  left: 0;
+  width: calc(100% - 4px);
+  position: absolute;
+  cursor: pointer;
+  user-select: none;
+  height: 100%;
+}
+
+.column-width-handle {
+  top: 0;
+  right: 0;
+  width: 4px;
+  position: absolute;
+  cursor: col-resize;
+  user-select: none;
+  height: 100%;
+}
+/* 与 .split-gutter 一致的 8px 命中区，视觉仍保持 4px */
+.column-width-handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+}
+
+.column-width-handle:hover {
+  background-color: var(--ui-bg-option-selected);
+}
+
+.help-link {
+  border: 1px solid var(--ui-text-link);
+  padding-inline: 0.3rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.bom-color {
+  width: 20%;
+}
+
+/* netlist 色块：与右键菜单共用 .ant-color-picker-trigger，只限宽度。 */
+.color-column .ant-color-picker-trigger {
+  max-width: 100%;
+  min-width: 0;
+}
+.color-column .ant-color-picker-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+::-moz-focus-inner {
+  border: none;
+}
+
+::-moz-focus-inner {
+  padding: 0;
+}
+
+/* ============================================================================
+ * §5 Ant 化组件（纯 CSS 复刻 Ant Design 视觉，零运行时依赖）
+ * ----------------------------------------------------------------------------
+ * 覆盖范围：工具栏 Input/Button、顶栏分割线收起钮、设置抽屉 Switch/Slider/
+ * Radio/Select/Form、导出与清单下拉菜单。所有组件引用 §1 令牌，深色模式
+ * 由 §3 令牌切换接管，组件规则不写死颜色。
+ * ========================================================================== */
+
+/* ---- Ant Button：幽灵图标钮 + 默认按钮 ---------------------------------- */
+.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h-md);
+  padding: 0 15px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-bg-menubtn);
+  color: var(--ui-text);
+  font-size: var(--font-size-md);
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: all var(--motion-mid);
+}
+.ant-btn:hover {
+  /* Ant Button defaultHoverColor/BorderColor = colorPrimaryHover */
+  color: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+.ant-btn:active {
+  color: var(--ui-accent-active);
+  border-color: var(--ui-accent-active);
+}
+.ant-btn:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+/* 主按钮全站共用：颜色面板底部与勾选列弹窗不再各写一份 scoped 主色。 */
+.ant-btn.ant-btn-primary {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+  color: var(--ui-text-on-accent);
+}
+.ant-btn.ant-btn-primary:hover:not(:disabled) {
+  border-color: var(--ui-accent-hover);
+  background: var(--ui-accent-hover);
+  color: var(--ui-text-on-accent);
+}
+.ant-btn.ant-btn-primary:active:not(:disabled) {
+  border-color: var(--ui-accent-active);
+  background: var(--ui-accent-active);
+  color: var(--ui-text-on-accent);
+}
+
+.ant-btn-icon {
+  width: 32px;
+  padding: 0;
+  flex: none;
+}
+
+/* 复制反馈：成功后短暂显示对号图标 + 主色；失败仅改文案不冒充成功。 */
+.ant-btn.copy-feedback-ok {
+  color: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+.ant-btn.copy-feedback-fail {
+  color: var(--ui-text-dim);
+}
+
+/* 工具栏开关激活态：高亮模式、自动定位与精确位号并列，用主色淡底标识当前语义。 */
+#highlight-mode-btn[aria-pressed="true"],
+#auto-locate-btn[aria-pressed="true"],
+#exact-ref-btn[aria-pressed="true"] {
+  color: var(--ui-accent);
+  background: var(--ui-bg-option-selected);
+}
+
+/* ---- Ant Input：带 prefix 图标的输入框 ----------------------------------- */
+/* 搜索/筛选栏常驻：#bomdiv 已改 flex 布局，toolbar 是固定首行（不参与滚动），
+ * 无需 sticky，flex-shrink:0 保证不被压缩。 */
+.toolbar {
+  flex: none;
+  /* 不设 z-index：搜索行是普通布局流，设了反而创建堆叠上下文、把下拉困在内部。
+   * 弹层自己用 --z-popover/--z-dropdown 在根堆叠上下文中定位即可。 */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+  background: var(--ui-bg);
+}
+
+/* 搜索输入行限宽：位号查找 + 装配类型下拉 + 复制按钮合计
+ * 不超过 560px（超宽时不再无脑占满，避免宽屏下控件被拉到不自然的长度）。
+ * 搜索框与装配类型筛选都用 min/max + 弹性 basis：BOM 收窄时两者按比例收缩，
+ * 各自保留可用最小宽度，不会出现下拉把搜索框完全挤没的情况。 */
+.toolbar {
+  max-width: 560px;
+  min-width: 0;
+}
+
+.ant-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 320px;
+  height: var(--control-h-md);
+}
+.ant-input-wrapper:first-child {
+  flex: 2 1 240px;
+}
+
+.ant-input-prefix {
+  position: absolute;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ui-text-dim);
+  pointer-events: none;
+}
+
+.ant-input {
+  width: 100%;
+  height: var(--control-h-md);
+  padding: 4px 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-bg-input);
+  color: var(--ui-text);
+  font-size: var(--font-size-md);
+  font-family: var(--font-ui);
+  line-height: 1;
+  box-sizing: border-box;
+  outline: none;
+  transition: all var(--motion-mid);
+}
+.ant-input-wrapper .ant-input {
+  padding-left: 32px;
+}
+.ant-input:hover {
+  border-color: var(--ui-accent-hover);  /* Ant Input hoverBorderColor */
+}
+.ant-input:focus {
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+  background: var(--ui-bg-input-focus);
+}
+.ant-input::placeholder {
+  color: var(--ui-text-placeholder);
+}
+
+/* ---- 顶栏收起按钮（叠加式，不占布局高度） ------------------------------ */
+/* 按钮是 #topmostdiv 的直接子元素，绝对定位叠加在顶栏底缘与内容区交界处，
+ * 不参与 flex 布局（不额外升高顶栏）。展开态浮在顶栏底缘下方中央，
+ * 收起态顶栏隐藏后按钮仍悬浮于顶部中央，供再次展开。 */
+#toptoggle {
+  position: absolute;
+  top: 0;               /* 由 JS 或 topmostdiv 定位参考，见下方收起态 */
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 1px 4px 0 var(--ui-shadow);
+  /* Splitter gutter 是 position:relative，DOM 又在按钮之后；纯按绘制顺序
+   * 它会连同画布盖住这枚 14px 高的按钮。抬到 Ant Affix 级（10）——高于
+   * 普通布局，仍远低于遮罩/弹层（1000+），设置抽屉打开时照旧被盖住。 */
+  z-index: var(--z-raised);
+  width: 48px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-top: none;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: var(--ui-bg-menubtn);
+  color: var(--ui-text-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#toptoggle:hover {
+  color: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+#toptoggle svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--motion-mid);
+}
+/* 收起态：箭头朝下（提示点击展开），顶栏内容隐藏，按钮仍悬浮顶部中央。 */
+#topmostdiv.top-collapsed #top {
+  display: none;
+}
+#topmostdiv.top-collapsed #toptoggle {
+  border-top: 1px solid var(--ui-border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  box-shadow: 0 2px 6px 0 var(--ui-shadow);
+}
+#topmostdiv.top-collapsed #toptoggle svg {
+  transform: rotate(180deg);
+}
+
+/* ---- Ant Form：抽屉内「左文案 + 右控件」行 -------------------------------- */
+.settings-group {
+  clear: both;
+  display: block;
+  width: 100%;
+}
+
+.settings-group-title {
+  display: block;
+  clear: both;
+  padding: 12px 0 8px 0;
+  margin-top: 4px;
+  border-top: 1px solid var(--ui-border-light);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--ui-text-dim);
+  letter-spacing: 0.02em;
+}
+/* 作用域徽标下放到每一行：单字 通/板，统一贴在文字左侧。
+ * 用 label 的 ::before 而不是额外 span，避免竖排行（.settings-item-stack）
+ * 把徽标挤成单独一行；attr() 仍由 applyToDom 按语言刷新。 */
+.ant-form-label[data-scope]::before {
+  content: attr(data-scope);
+  display: inline-block;
+  width: 12px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-dim);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 14px;
+  text-align: center;
+  vertical-align: 1px;
+  letter-spacing: 0;
+  user-select: none;
+  pointer-events: none;
+}
+.settings-group:first-child .settings-group-title {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+/* 关于上方的恢复入口：Ant Space.Compact 风格三档按钮组。
+ * Ant 6.7.2 已废弃 Button.Group，推荐 Space.Compact；这里用同一观感：
+ * 三段等宽、边框重叠 1px、仅左右两端保留外圆角。 */
+.settings-reset-row {
+  padding: 16px 0 4px;
+  border-top: 1px solid var(--ui-border-light);
+  margin-top: 4px;
+}
+.settings-reset-title {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--ui-text-dim);
+  letter-spacing: 0.02em;
+  margin-bottom: 8px;
+}
+.settings-reset-group {
+  display: flex;
+  width: 100%;
+}
+.settings-reset-group .ant-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 0;
+  margin-left: -1px;
+  padding: 0 4px;
+}
+.settings-reset-group .ant-btn:first-child {
+  margin-left: 0;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+.settings-reset-group .ant-btn:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+.settings-reset-group .ant-btn:hover,
+.settings-reset-group .ant-btn:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+/* 「全部」影响面最大，仅它用危险色；本板/通用保持普通按钮。 */
+.settings-reset-all {
+  color: var(--ui-text-danger, #cf1322);
+  border-color: var(--ui-border-danger, #ffa39e);
+}
+
+.ant-form-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 4px 0;
+  box-sizing: border-box;
+}
+.ant-form-item .ant-form-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  color: var(--ui-text);
+  line-height: 1.4;
+}
+
+/* 滑动条项：label 固定宽度，让「大小 / 文字透明度 / 板图旋转」三个滑块
+ * 轨道起点对齐（统一宽度）。中文 5 字「文字透明度」即最宽，英文换行兜底。 */
+.ant-form-item-slider .ant-form-label {
+  flex: 0 0 88px;
+}
+
+/* 竖排变体：label 在上、控件在下（slider / input / radio 组 / 颜色列） */
+.settings-item-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 0;
+}
+.settings-item-stack .ant-form-label {
+  width: 100%;
+}
+
+/* 高亮第一引脚：名称与 Segmented 单选组保持同一行；窄语言下仅名称换行，
+ * 按钮组不被压缩，thumb 也无需为换行重排。 */
+.settings-segmented-row {
+  align-items: center;
+}
+.settings-segmented-row #highlightPin1Container {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.settings-segmented-row .mark-when-segmented {
+  flex-wrap: nowrap;
+}
+.settings-segmented-row .mark-when-segmented .seg-btn {
+  padding: 0 8px;
+}
+
+.ant-form-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- Ant Tree：父节点只做分组头，左对齐；子节点才带控件 -------- */
+.settings-tree-parent {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.settings-tree-parent > .ant-tree-switcher {
+  margin-left: 0;
+}
+/* 父节点名称是折叠热区（不转发 label 点击到 Switch），光标与 Tree title 一致。 */
+.settings-tree-parent > .ant-form-label {
+  flex: 0 1 auto;
+  cursor: pointer;
+  user-select: none;
+}
+.settings-tree-parent > .ant-form-control {
+  margin-left: auto;
+}
+
+/* ---- Ant Tree：父节点 + 子节点（缩进 + 连接线 + caret 折叠） ------------
+ * 对照 ant-design-6.7.2/components/tree/style/index.ts:323-355：
+ *   .ant-tree-switcher 本体只有尺寸/光标，没有默认背景；
+ *   hover 底色画在 ::before 上，宽高 = titleHeight，圆角 = token.borderRadius。
+ * 所以这里是 24×24 圆角矩形交互区，不是圆形按钮。 */
+.ant-tree-switcher {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;                /* 防止被 .ant-form-control 拉伸成矩形（实测 32x20） */
+  box-sizing: border-box;
+  min-width: var(--control-h-sm);  /* 覆盖全局 button 的 --control-h-md/32px */
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border: none;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--ui-text-dim);
+  padding: 0;
+  cursor: pointer;
+  transition: color var(--motion-mid);
+}
+/* 深色主题的 `.dark button`（0,1,1）会盖过单个类选择器（0,1,0），
+ * 实测 switcher 本体被刷成 rgb(20,20,20)。这里按 Ant 本体透明口径提权。 */
+.dark .ant-tree-switcher {
+  background-color: transparent;
+}
+/* Ant 把 hover 背景放在伪元素上：本体始终无背景，点击波纹也不必跟随底色。 */
+.ant-tree-switcher::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  pointer-events: none;
+  transition: background-color var(--motion-mid);
+}
+.ant-tree-switcher:hover {
+  color: var(--ui-accent);
+}
+.ant-tree-switcher:hover::before {
+  background-color: var(--ui-bg-hover);  /* Ant colorBgTextHover = colorFillSecondary */
+}
+.ant-tree-switcher svg {
+  transition: transform var(--motion-mid);
+}
+/* Ant Tree 语义：收起时箭头朝右（默认），展开时旋转 90° 朝下。 */
+.ant-tree-switcher:not(.ant-tree-switcher_close) svg {
+  transform: rotate(90deg);
+}
+
+/* 子节点容器：折叠时整块隐藏。 */
+.settings-tree-children {
+  display: block;
+  margin-left: 8px;
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--ui-border);
+}
+.settings-tree-children.settings-tree-collapsed {
+  display: none;
+}
+
+/* 子节点：紧凑行（比普通 form-item 更矮、label 与 switch 间距更近）。 */
+.ant-tree-treenode {
+  min-height: 28px;
+  gap: 6px;
+  padding: 1px 0;
+  justify-content: flex-start;
+}
+.ant-tree-treenode .ant-form-label {
+  font-size: var(--font-size-sm);
+}
+/* 子项统一右对齐：色块 + 开关收进控件组后靠最右；没有开关的父项只留 tree 箭头在左。 */
+.ant-tree-treenode .ant-form-control {
+  margin-left: auto;
+}
+.ant-tree-treenode .ant-switch {
+  margin-left: 0;
+}
+/* 色块触发器：Ant ColorPicker showText=false 观感（仅方块、无文字）。
+ * 与右键/netlist 触发器共用 .ant-color-picker-color-block 棋盘格底。 */
+.ant-color-picker-swatch {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-input);
+  cursor: pointer;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.ant-color-picker-swatch:hover { border-color: var(--ui-accent-hover); }
+.ant-color-picker-swatch:active { border-color: var(--ui-accent-active); }
+.ant-color-picker-swatch:focus-visible {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+/* 颜色覆盖关闭或父层关闭时保留选色，但明确不可操作。 */
+.ant-color-picker-swatch.swatch-disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  filter: saturate(0.55);
+  border-style: dashed;
+}
+.ant-color-picker-swatch.swatch-disabled:hover,
+.ant-color-picker-swatch.swatch-disabled:active { border-color: var(--ui-border); }
+.ant-color-picker-swatch .ant-color-picker-color-block {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+}
+/* 深浅分桶只体现在 tooltip 文案；9px 日月标记实测看不清，已移除。 */
+/* 父项开关左侧的色块与 tree switcher 组合。 */
+.ant-form-item > .ant-form-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+/* 文字标签行：名称 + 紧凑滑块 + 百分比 + 色块 + 开关。 */
+.ant-form-item-label-row {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.ant-form-item-label-row .ant-form-label {
+  /* 12px scope 徽标 + 6px 间距 + 两字名称，给足单行宽度。 */
+  flex: 0 0 52px;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+.ant-form-item-label-row .ant-slider-compact {
+  flex: 1 1 0%;
+  min-width: 40px;
+}
+.ant-form-item-label-row .settings-slider-value {
+  flex: none;
+  min-width: 32px;
+  font-size: var(--font-size-xs);
+}
+.settings-inline-color-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+.settings-inline-color-row > div { flex: 1 1 auto; min-width: 0; }
+/* 左侧缩进标记：短横线连接子项 label 与父项竖线（Ant Tree indent）。 */
+.ant-tree-treenode .ant-tree-indent {
+  flex: none;
+  width: 6px;
+  height: 1px;
+  background: var(--ui-border);
+}
+
+/* 通用禁用整行样式（当前无控件使用；保留供扩展） */
+.settings-item-disabled,
+.menu-label-disabled {
+  opacity: var(--ui-disabled-opacity);
+  cursor: not-allowed;
+}
+.settings-item-disabled .ant-switch,
+.ant-form-item.menu-label-disabled .ant-switch {
+  pointer-events: none;
+}
+/* 禁用色块仍接收 hover 以显示 title：点击/右键由 aria-disabled 守卫，
+ * 不会误触开关；这样父层禁用与颜色覆盖禁用/行级禁用的 tooltip 行为一致。 */
+
+/* ---- Ant Switch：开关（small 尺寸） ------------------------------------- */
+.ant-switch {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--ant-switch-w);
+  height: var(--ant-switch-h);
+  background: var(--ui-text-dim);
+  border-radius: calc(var(--ant-switch-h) / 2);
+  cursor: pointer;
+  transition: background var(--motion-mid);
+  vertical-align: middle;
+}
+.ant-switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+.ant-switch .ant-switch-handle {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: var(--ant-switch-handle);
+  height: var(--ant-switch-handle);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px 0 rgba(0, 35, 11, 0.2);
+  transition: left var(--motion-mid), transform var(--motion-fast);
+}
+.ant-switch input:checked + .ant-switch-handle {
+  left: 24px;
+}
+.ant-switch:has(input:checked) {
+  background: var(--ui-accent);
+}
+.ant-switch:has(input:checked):hover {
+  background: var(--ui-accent-hover);
+}
+.ant-switch:has(input:focus-visible) {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+.ant-switch:has(input:disabled),
+.menu-label-disabled.ant-switch {
+  opacity: var(--ui-disabled-opacity);
+  cursor: not-allowed;
+}
+.ant-switch:has(input:disabled) input {
+  cursor: not-allowed;
+}
+
+/* ---- Ant Slider：主色 thumb + 填充轨道（Ant Design Slider 复刻） --------
+ * Ant Slider 视觉：4px 轨道（未填充段 #f0f0f0，已填充段 colorPrimary）、
+ * 12px 实心 thumb（无白描边）、hover 时 thumb 外扩一圈主色半透明光晕、
+ * focus 时同色 focus ring。填充段用线性渐变模拟（--ant-slider-progress 由
+ * JS 按 value 实时更新，落在原生 range 上），thumb 用绝对居中覆盖。
+ * 因原生 range 无法跨浏览器画"填充段"，这里把轨道做成纯背景 + 一个
+ * progress 子元素（.ant-slider-track），JS 更新其 width%。
+ * ------------------------------------------------------------------------ */
+.settings-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.settings-slider-value {
+  flex: none;
+  min-width: 48px;          /* 统一值区宽度：容纳最宽 "-180°"（4 字符），
+                              让三个滑块的轨道长度对齐 */
+  text-align: right;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-dim);
+}
+.ant-slider {
+  position: relative;
+  -webkit-appearance: none;
+  flex: 1 1 0%;
+  height: 12px;              /* 点击热区 12px，视觉轨道 4px 居中 */
+  margin: 6px 0;
+  padding: 0;
+  border-radius: 2px;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+}
+/* 轨道：未填充段（底层） */
+.ant-slider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--ant-slider-track);
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--ui-bg-slider-track);
+}
+/* 已填充段：通过 --ant-slider-progress 百分比渐变着色，视觉为主色。 */
+.ant-slider::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: var(--ant-slider-track);
+  transform: translateY(-50%);
+  border-radius: 2px;
+  width: var(--ant-slider-progress, 50%);
+  background: var(--ui-border-primary);  /* Ant trackBg = colorPrimaryBorder */
+}
+/* thumb 定位随 progress 走：用 ::-webkit-slider-thumb 的 margin-left 补偿
+ * 无法，故改用统一 12px thumb，progress 由 JS 同步，视觉一致即可。 */
+.ant-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--ant-slider-thumb);
+  height: var(--ant-slider-thumb);
+  border-radius: 50%;
+  background: var(--ui-bg-elevated);
+  border: none;
+  box-shadow: 0 0 0 2px var(--ui-border-primary);
+  cursor: pointer;
+  transition: width var(--motion-mid), height var(--motion-mid),
+    box-shadow var(--motion-mid), background var(--motion-mid);
+  position: relative;
+  z-index: 2;
+}
+.ant-slider::-moz-range-thumb {
+  width: var(--ant-slider-thumb);
+  height: var(--ant-slider-thumb);
+  border-radius: 50%;
+  background: var(--ui-bg-elevated);
+  border: none;
+  box-shadow: 0 0 0 2px var(--ui-border-primary);
+  cursor: pointer;
+  transition: width var(--motion-mid), height var(--motion-mid),
+    box-shadow var(--motion-mid), background var(--motion-mid);
+}
+/* hover/focus/active：Ant handleSizeHover 12px + 2.5px 描边 + 6px 20% 光晕。
+   三态共用一条规则，避免 WebKit/Firefox 两条分支各自漂移。 */
+:is(.ant-slider:hover, .ant-slider:focus-visible, .ant-slider:active)::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  box-shadow: 0 0 0 2px var(--ui-accent),
+    0 0 0 8px color-mix(in srgb, var(--ui-accent) 20%, transparent);
+}
+:is(.ant-slider:hover, .ant-slider:focus-visible, .ant-slider:active)::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  box-shadow: 0 0 0 2px var(--ui-accent),
+    0 0 0 8px color-mix(in srgb, var(--ui-accent) 20%, transparent);
+}
+.ant-slider:active::-webkit-slider-thumb {
+  background: var(--ui-bg-elevated);
+}
+.ant-slider:active::-moz-range-thumb {
+  background: var(--ui-bg-elevated);
+}
+
+/* ---- Ant Radio：横向单选组 ---------------------------------------------- */
+.ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.ant-radio {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-md);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+.ant-radio input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.ant-radio .ant-radio-inner {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-menubtn);
+  transition: all var(--motion-mid);
+}
+.ant-radio .ant-radio-inner::after {
+  content: "";
+  position: absolute;
+  inset: 5px;  /* Ant dotSize 6px：16 - (4+1)*2 */
+  border-radius: 50%;
+  background: #fff;
+  transform: scale(0);
+  transition: transform var(--motion-mid);
+}
+.ant-radio:has(input:checked) .ant-radio-inner {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+}
+.ant-radio:has(input:checked) .ant-radio-inner::after {
+  transform: scale(1);
+}
+.ant-radio:hover .ant-radio-inner {
+  border-color: var(--ui-accent);
+}
+.ant-radio:has(input:not(:disabled)):active .ant-radio-inner {
+  border-color: var(--ui-accent-active);
+}
+.ant-radio:has(input:checked):active .ant-radio-inner {
+  background: var(--ui-accent-active);
+}
+
+/* ---- Ant Select：下拉选择器 ---------------------------------------------- */
+.ant-select {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+}
+.ant-select select {
+  width: 100%;
+  height: var(--control-h-md);
+  padding: 0 32px 0 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-bg-input);
+  color: var(--ui-text);
+  font-size: var(--font-size-md);
+  font-family: var(--font-ui);
+  line-height: 30px;
+  box-sizing: border-box;
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: all var(--motion-mid);
+}
+.ant-select select:hover {
+  border-color: var(--ui-accent-hover);  /* Ant Select hoverBorderColor */
+}
+.ant-select select:focus {
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+.ant-select-arrow {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--ui-text-dim);
+  pointer-events: none;
+}
+
+/* ---- 装配类型筛选下拉（Ant Dropdown / Select 多选复刻） ------------------- */
+/* toolbar 里的装配类型筛选：触发器 + 下拉面板，首行「全选」，下方 DIP/SMT
+ * 各带复选框。面板取 Ant Dropdown 的 4px 内边距 / 8px 圆角 / 二级阴影，
+ * 选项取 Ant Select 的 32px 行高 / 5px 12px 内边距 / 选中浅主色底。
+ * 交互（JS）：点行文字=单选；点复选框（含可见 mark）=独立多选并回写全选三态。 */
+.settings-select-wrapper {
+  position: relative;
+  flex: 1 1 132px;  /* 装配类型下拉：弹性收缩，但保留可用下限 */
+  min-width: 96px;  /* 窄面板下仍能看见「装配类型」文字与箭头 */
+  max-width: 180px; /* 宽屏下不无脑拉长 */
+  height: var(--control-h-md);
+}
+.settings-select-trigger {
+  width: 100%;
+  height: var(--control-h-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--ui-bg-input);
+  color: var(--ui-text);
+  font-size: var(--font-size-md);
+  font-family: var(--font-ui);
+  line-height: 1;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: left;
+  transition: all var(--motion-mid);
+}
+.settings-select-trigger:hover {
+  border-color: var(--ui-accent-hover);
+}
+.settings-select-trigger:focus-visible {
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-focus-ring);
+}
+.ant-select-selection-item {
+  flex: 1 1 0%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-text-placeholder);
+}
+.ant-select-selection-item.has-selection {
+  color: var(--ui-text);
+}
+.settings-select-wrapper .ant-select-arrow {
+  flex: none;
+  position: static;
+  transform: none;
+}
+
+/* 下拉面板：参数对齐 Ant Dropdown menu（components/dropdown/style/index.ts）
+ * paddingXXS=4 / borderRadiusLG=8 / boxShadowSecondary；选项对齐 Select option
+ * （minHeight=32 / padding=5px 12px / 选中底=colorPrimaryBg）。 */
+.assembly-filter-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  box-sizing: border-box;
+  background: var(--ui-bg-menu-content);
+  background-clip: padding-box;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--ui-shadow-popover);
+  outline: none;
+  z-index: var(--z-dropdown);
+}
+.assembly-filter-dropdown.open {
+  display: flex;
+  animation: assemblyDropdownIn var(--motion-mid) var(--motion-ease-out);
+}
+@keyframes assemblyDropdownIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assembly-filter-dropdown.open { animation: none; }
+}
+/* 选项行 = 公共 .ui-check-item 实例；宿主只给尺寸/字号，选中底仍是 Ant Select
+ * 的 optionSelectedBg（.assembly-filter-item[aria-selected]），与菜单项刻意不同。 */
+.assembly-filter-dropdown .ui-check-item {
+  margin-top: 0;
+  padding: 5px 12px;
+  min-height: 32px;
+  font-size: var(--font-size-md);
+  line-height: 22px;
+  box-sizing: border-box;
+  /* 选项文字是 click 目标而非可选文本：继承箭头指针，禁止拖选出现 I 形光标。
+     （Ant Select option 本体为 pointer；这里按本项目口径保持整行统一箭头。） */
+  cursor: default;
+  user-select: none;
+}
+.assembly-filter-dropdown .ui-check-item:hover {
+  background: var(--ui-bg-option-hover);
+}
+.assembly-filter-dropdown .ui-check-item:active {
+  background: var(--ui-bg-option-active);
+}
+/* Ant Select option-selected：浅主色底 + 主色文字；深色走主题混合值。 */
+.assembly-filter-dropdown .assembly-filter-item[aria-selected="true"] {
+  background: var(--ui-bg-option-selected);
+  color: var(--ui-accent);
+}
+.assembly-filter-dropdown .assembly-filter-item[aria-selected="true"]:hover {
+  background: var(--ui-bg-option-selected-hover);
+}
+/* 选中项按下再深一档，保持 hover 与 active 可辨。 */
+.assembly-filter-dropdown .assembly-filter-item[aria-selected="true"]:active {
+  background: color-mix(in srgb, var(--ui-accent) 50%, var(--ui-bg-option-selected-hover));
+}
+/* 全选行与下方选项之间用独立 .ui-divider（role=separator）区隔，不再给行本身
+ * 加 border-bottom + 半圆角：那会把 hover 底裁成「上圆下方」，看似被遮挡。
+ * 行继承 .ui-check-item 的完整 radius-md，hover/active 也由公共选择器统一提供。 */
+
+/* ---- 导出/清单下拉菜单内部 Ant 化 ---------------------------------------- */
+.ant-menu-section {
+  padding: 8px 4px;
+}
+.ant-menu-section + .ant-menu-section {
+  border-top: 1px solid var(--ui-border-light);
+}
+.ant-menu-label {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--ui-text-dim);
+  margin-bottom: 8px;
+  padding: 0 4px;
+}
+.ant-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ant-menu-row .ant-btn {
+  flex: 1 1 0%;
+}
+.ant-menu-row + .ant-menu-row,
+.ant-menu-row + .ant-checkbox-wrapper {
+  margin-top: 8px;
+}
+.ant-menu-sep {
+  flex: none;
+  color: var(--ui-text-dim);
+  font-size: var(--font-size-sm);
+}
+.ant-checkbox-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: var(--font-size-sm);
+  color: var(--ui-text);
+  cursor: pointer;
+  user-select: none;
+}
+.ant-checkbox-wrapper input {
+  position: absolute;
+  opacity: 0;
+  margin: 0;
+}
+.ant-checkbox {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-menubtn);
+  transition: all var(--motion-mid);
+}
+/* Ant Checkbox hover：未选边框转 colorPrimary，已选底色转 colorPrimaryHover。 */
+.ant-checkbox-wrapper:hover .ant-checkbox {
+  border-color: var(--ui-accent);
+}
+.ant-checkbox-wrapper:hover input:checked + .ant-checkbox {
+  background: var(--ui-accent-hover);
+  border-color: transparent;
+}
+/* Ant indeterminate：容器保持白底 + 主色边框，内部是 8px 主色方块 */
+.ant-checkbox-wrapper:hover input:indeterminate + .ant-checkbox {
+  background: var(--ui-bg-menubtn);
+  border-color: var(--ui-accent);
+}
+.ant-checkbox-wrapper input:checked + .ant-checkbox {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+/* 三态（indeterminate）：主色底 + 中间横线，用于装配筛选「全选」的部分选中态。 */
+.ant-checkbox-wrapper input:indeterminate + .ant-checkbox {
+  background: var(--ui-bg-menubtn);
+  border-color: var(--ui-border);
+}
+.ant-checkbox-wrapper input:indeterminate + .ant-checkbox::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--ui-accent);
+  border: 0;
+  transform: translate(-50%, -50%);
+}
+.ant-checkbox-wrapper input:checked + .ant-checkbox::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 5px;
+  height: 9px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* 统计表保持表格语义，仅微调内边距与边框对齐 Ant */
+.menu-content .stats {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.menu-content .stats td {
+  border-color: var(--ui-border-light);
+  padding: 6px 8px;
+  font-size: var(--font-size-xs);
+}
+.menu-content .stats tbody tr:first-child td {
+  background: var(--ui-bg-table-header);
+  font-weight: 600;
+}
+
+/* BOM 勾选列：只读摘要 + 编辑按钮，标记列单选移入编辑弹窗。 */
+.checkbox-columns-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.checkbox-columns-summary {
+  flex: 1;
+  color: var(--ui-text-dim);
+  font-size: var(--font-size-sm);
+}
+.checkbox-columns-edit.ant-btn {
+  flex: none;
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  font-size: var(--font-size-sm);
+}
+
+/* ---- Ant Modal 复刻共用骨架：两个弹窗只保留尺寸与内容差异 -------------- */
+#refs-popup,
+#cb-editor-popup {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popup);
+  background: var(--ui-mask);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 深色主题：遮罩加深，与暗色面板层次拉开（浅色 0.35 在暗色下对比不足）。 */
+.dark :is(#refs-popup, #cb-editor-popup) {
+  background: var(--ui-mask);  /* 深色下 0.55，见 §3 */
+}
+#refs-popup .refs-popup-panel,
+#cb-editor-popup .cb-editor-panel {
+  background: var(--ui-bg-menu-content);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px var(--ui-shadow);
+  display: flex;
+  flex-direction: column;
+  color: var(--ui-text);
+  padding: 0;
+  overflow: hidden;
+}
+#refs-popup .refs-popup-panel {
+  width: 380px;
+  max-width: 90vw;
+  max-height: 70vh;
+}
+#cb-editor-popup .cb-editor-panel {
+  width: 440px;
+  max-width: 92vw;
+  max-height: 76vh;
+}
+#refs-popup .refs-popup-header,
+#cb-editor-popup .cb-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ui-border-light);
+  flex-shrink: 0;
+}
+#refs-popup .refs-popup-title {
+  font-weight: 600;
+  font-size: var(--font-size-md);
+  color: var(--ui-text);
+}
+#refs-popup .refs-popup-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--ui-border-light);
+  font-size: var(--font-size-xs);
+  color: var(--ui-text-dim);
+  flex-shrink: 0;
+}
+#refs-popup .refs-popup-toolbar .refs-popup-link {
+  color: var(--ui-text-link);
+  cursor: pointer;
+  user-select: none;
+}
+#refs-popup .refs-popup-toolbar .refs-popup-link:hover {
+  text-decoration: underline;
+}
+#refs-popup .refs-popup-list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 80px;
+  padding: 4px 0;
+}
+#refs-popup .refs-popup-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;  /* Ant Select optionHeight */
+  padding: 5px 12px;
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  color: var(--ui-text);
+  box-sizing: border-box;
+  transition: background-color var(--motion-fast);
+}
+#refs-popup .refs-popup-item:hover {
+  background: var(--ui-bg-option-hover);
+}
+#refs-popup .refs-popup-item:active {
+  background: var(--ui-bg-option-active);
+}
+#refs-popup .refs-popup-item .refs-popup-ref {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+#refs-popup .refs-popup-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ui-accent);
+  cursor: pointer;
+  flex: none;
+}
+#refs-popup .refs-popup-footer,
+#cb-editor-popup .cb-editor-footer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--ui-border-light);
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+#refs-popup .refs-popup-footer .ant-btn,
+#cb-editor-popup .cb-editor-footer .ant-btn {
+  height: var(--control-h-sm);
+  padding: 0 12px;
+  font-size: var(--font-size-sm);
+}
+
+/* ---- BOM 勾选列编辑浮层：遮罩/面板/头尾用上方共用骨架，本段只写差异 ---- */
+#cb-editor-popup .cb-editor-title {
+  font-weight: 600;
+  font-size: var(--font-size-md);
+}
+#cb-editor-popup .cb-editor-hint {
+  padding: 8px 16px 0;
+  font-size: var(--font-size-xs);
+  color: var(--ui-text-dim);
+  flex-shrink: 0;
+}
+#cb-editor-popup .cb-editor-list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 60px;
+  padding: 8px 16px 4px;
+}
+#cb-editor-popup .cb-editor-item {
+  display: grid;
+  grid-template-columns: 24px 24px minmax(0, 1fr) 24px 24px;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+#cb-editor-popup .cb-editor-name.ant-input {
+  width: 100%;
+  height: var(--control-h-sm);
+  padding: 0 8px;
+  font-size: var(--font-size-sm);
+}
+#cb-editor-popup .cb-editor-move,
+#cb-editor-popup .cb-editor-delete {
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-dim);
+  cursor: pointer;
+  font-size: var(--font-size-md);
+  height: var(--control-h-sm);
+  border-radius: var(--radius-md);
+}
+#cb-editor-popup .cb-editor-move:hover:not([disabled]),
+#cb-editor-popup .cb-editor-delete:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text);
+}
+#cb-editor-popup .cb-editor-move:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+/* 标记列是真单选：外观/交互态/焦点环全走全局 .ant-radio，此处只做网格居中。
+ * cb-editor-mark-on 保留为状态类（测试/语义钩子），不再自己画圆点。 */
+#cb-editor-popup .cb-editor-mark.ant-radio {
+  justify-self: center;
+  gap: 0;
+  font-size: 0;
+}
+#cb-editor-popup .cb-editor-add {
+  padding: 4px 16px 8px;
+  flex-shrink: 0;
+}
+#cb-editor-popup .cb-editor-link {
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-link);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  padding: 2px 0;
+}
+#cb-editor-popup .cb-editor-link:hover {
+  text-decoration: underline;
+}
+#cb-editor-popup .cb-editor-error {
+  padding: 0 16px;
+  color: var(--ui-text-danger, #cf1322);
+  font-size: var(--font-size-xs);
+  min-height: 0;
+  flex-shrink: 0;
+}
+#cb-editor-popup .cb-editor-preview {
+  padding: 6px 16px;
+  border-top: 1px solid var(--ui-border-light);
+  font-size: var(--font-size-xs);
+  color: var(--ui-text-dim);
+  flex-shrink: 0;
+  /* 单行省略与 title 全文由 .text-ellipsis / JS 提供，不再允许换行撑高。 */
+}
+/* 底栏与底栏按钮尺寸走与 refs-popup 共用的全局规则 */
+/* ==========================================================================
+ * Ant Tooltip 全局气泡（JS 事件委托驱动，替代浏览器原生 title 提示）
+ * 对齐 Ant Design 5 Tooltip：
+ *   - 深色气泡 colorBgSpotlight(0.85) + 白色文字 + 6px 圆角 + 8px 6px 内边距
+ *   - 底部小三角箭头（.ant-tooltip-arrow）
+ *   - 出现延迟 0.15s（antd showDelay 默认 0.1s，这里略放宽以容抖）
+ * 深色主题下气泡仍用统一深色底，保证在浅/深画布上都可读。
+ * ========================================================================== */
+#ant-tooltip {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  max-width: 360px;  /* Ant 默认 250px；位号/网络名较长，项目有意放宽 */
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--tooltip-bg);  /* Ant colorBgSpotlight 0.85 */
+  color: var(--ui-text-on-accent);
+  font-size: var(--font-size-md);
+  font-family: var(--font-ui);
+  line-height: 1.5715;
+  word-break: break-word;
+  box-shadow: 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity var(--motion-fast) ease-out, transform var(--motion-fast) ease-out;
+}
+#ant-tooltip.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+#ant-tooltip .ant-tooltip-arrow {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  width: 16px;
+  height: 8px;
+  margin-left: -8px;
+  background: var(--tooltip-bg);
+  /* Ant roundedArrow：16×8 圆角三角，无旋转方块接缝 */
+  clip-path: polygon(2.3px 0, 50% 100%, 13.7px 0);
+}
+#ant-tooltip[data-placement="bottom"] .ant-tooltip-arrow {
+  bottom: auto;
+  top: -8px;
+  clip-path: polygon(2.3px 100%, 50% 0, 13.7px 100%);
+}
+#ant-tooltip[data-placement="top"] .ant-tooltip-arrow {
+  bottom: -8px;
+  top: auto;
+  clip-path: polygon(2.3px 0, 50% 100%, 13.7px 0);
+}
+
+/* ==========================================================================
+ * 公共交互态：Ant genFocusOutline / disabled / active 统一口径。
+ * 同类控件只覆盖尺寸与表面，焦点环和禁用透明度不各写一份。
+ * ========================================================================== */
+:is(.menubtn, .statsbtn, .iobtn, .visbtn, #toptoggle, #fullscreenToggleBtn,
+    .settings-close, .ant-drawer-close, .ant-btn, .seg-btn,
+    .settings-select-trigger, .ant-tree-switcher, .help-link,
+    .color-column .ant-color-picker-trigger):focus-visible,
+.ant-radio:has(input:focus-visible) .ant-radio-inner,
+.ant-checkbox:has(input:focus-visible),
+.ant-switch:has(input:focus-visible) {
+  outline: var(--ui-focus-outline);
+  outline-offset: 1px;
+}
+
+:is(button, .ant-btn, .menubtn, .statsbtn, .iobtn,
+    .settings-select-trigger):disabled,
+.ant-checkbox-wrapper:has(input:disabled),
+.ant-radio:has(input:disabled) {
+  color: var(--ui-text-dim);
+  background-color: var(--ui-bg-layout);
+  border-color: var(--ui-border-light);
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: var(--ui-disabled-opacity);
+}
+
+/* ==========================================================================
+ * 按下态（Ant :active）：hover 之外必须有可见的 press feedback。
+ * 令牌对齐 Ant Button/Menu：文字/边框取 colorPrimaryActive
+ * （--ui-accent-active），背景取 controlItemBgActive 等价的浅色混合；
+ * 不做 translate，避免改变命中区域或 fixed Wave 的定位基准。
+ * ========================================================================== */
+.menubtn:active:not(:disabled),
+.statsbtn:active:not(:disabled),
+.iobtn:active:not(:disabled),
+#fullscreenToggleBtn:active:not(:disabled),
+#toptoggle:active:not(:disabled),
+.settings-close:active:not(:disabled),
+.ant-drawer-close:active:not(:disabled),
+.visbtn:active:not(:disabled),
+.settings-select-trigger:active:not(:disabled),
+.help-link:active {
+  color: var(--ui-accent-active);
+  background-color: color-mix(in srgb, var(--ui-accent) 12%,
+    var(--ui-bg-menubtn, transparent));
+}
+.menubtn:active:not(:disabled),
+.statsbtn:active:not(:disabled),
+.iobtn:active:not(:disabled),
+.settings-select-trigger:active:not(:disabled) {
+  border-color: var(--ui-accent-active);
+}
+/* 分段项按下：未选中项已有 --seg-active-bg；选中项只加深文字，不叠第二层底。 */
+.seg-btn:not(:disabled):active {
+  color: var(--ui-accent-active);
+}
+
+/* Switch：Ant 按下时滑块变宽；这里用 scaleX 表达且不改变布局。 */
+.ant-switch:not(:has(input:disabled)):active .ant-switch-handle {
+  transform: scaleX(1.12);
+}
+.ant-switch:has(input:checked):not(:has(input:disabled)):active {
+  background: var(--ui-accent-active);
+}
+.ant-switch:has(input:not(:checked)):not(:has(input:disabled)):active {
+  background: color-mix(in srgb, var(--ui-text-dim) 75%, var(--ui-accent));
+}
+
+/* Checkbox：按下压缩 10%，选中态用 active 主色，松手回常规态。 */
+.ant-checkbox-wrapper:active .ant-checkbox {
+  transform: scale(0.9);
+  border-color: var(--ui-accent-active);
+}
+.ant-checkbox-wrapper:has(input:checked):active .ant-checkbox {
+  background: var(--ui-accent-active);
+  border-color: var(--ui-accent-active);
+}
+.ant-checkbox-wrapper:has(input:indeterminate):active .ant-checkbox {
+  background: var(--ui-bg-menubtn);
+  border-color: var(--ui-accent-active);
+}
+.ant-checkbox-wrapper:has(input:indeterminate):active .ant-checkbox::after {
+  background: var(--ui-accent-active);
+}
+
+/* 拖拽手柄：Ant Splitter 按下走主色混合；弹层选项不在此列，
+ * 它们的 hover/active 统一走 --ui-bg-option-*，避免一个灰一个蓝。 */
+.split-gutter:active,
+.column-width-handle:active {
+  background: var(--ui-bg-option-selected-hover);
+}
+
+/* ==========================================================================
+ * Ant Wave（ant-design/_util/wave/style.ts + WaveEffect.tsx）机制对齐：
+ *   - 光环元素类名 `ant-wave wave-motion-appear`，下一帧加 `-active`；
+ *     过渡只在 `.wave-motion-appear` 上生效，目标值只在 `-active` 上给出。
+ *   - 参数严格取 Ant 6.7.2 wave/style.ts 原值（第 36 轮从诊断版收紧回原值）：
+ *     box-shadow 0→6px / 0.4s easeOutCirc、opacity 0.2→0 / 2s easeOutCirc；
+ *     小控件 wave-quick 用 motionDurationSlow(0.3s) + motionEaseInOut。
+ *     motionEaseOutCirc = cubic-bezier(0.08, 0.82, 0.17, 1)，
+ *     motionEaseInOut   = cubic-bezier(0.645, 0.045, 0.355, 1)。
+ *     原值在浅底上很克制（opacity 0.2 经 easeOutCirc 前 0.4s 已降到 ~0.09，
+ *     6px 扩散结束几乎透明）——这是 Ant 的既定观感，不再放大。
+ *   - 只有边缘光环，不再叠加以点击点为圆心的圆形 ripple。
+ *
+ * 偏差：Ant 把光环 absolute 插在 target 内部；本项目因浮层 z-index 会遮住
+ * 光环，改为挂到目标最近层叠上下文、fixed 视口坐标覆盖控件轮廓。颜色由 JS
+ * 从目标读取 --wave-color/--ui-accent 后内联，深色令牌才不会在 body 层丢失。
+ * ========================================================================== */
+.ant-wave {
+  position: fixed;
+  z-index: 1;                        /* 高于同层兄弟，仍受宿主层的 z-index 约束 */
+  background: transparent;
+  pointer-events: none;
+  box-sizing: border-box;
+  color: var(--wave-color, var(--ui-accent));
+  box-shadow: 0 0 0 0 currentcolor;
+  opacity: 0.2;                      /* Ant wave/style.ts 原值 */
+  will-change: box-shadow, opacity;
+}
+.ant-wave.wave-motion-appear {
+  transition: box-shadow 0.4s cubic-bezier(0.08, 0.82, 0.17, 1),
+    opacity 2s cubic-bezier(0.08, 0.82, 0.17, 1);
+}
+.ant-wave.wave-motion-appear.wave-motion-appear-active {
+  box-shadow: 0 0 0 6px currentcolor;
+  opacity: 0;
+}
+/* Ant wave/style.ts：小控件（Checkbox/Radio）走 0.3s motionEaseInOut。 */
+.ant-wave.wave-motion-appear.wave-quick {
+  transition: box-shadow 0.3s cubic-bezier(0.645, 0.045, 0.355, 1),
+    opacity 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
+}
+
+/* 同 Ant 的装饰性动效约定：系统要求减少动态效果时不渲染波纹。 */
+@media (prefers-reduced-motion: reduce) {
+  .ant-wave { display: none; }
+  .seg-thumb { transition: none; }
+}
+
+/* ==========================================================================
+ * 全局交互态兜底（第 25 轮，对齐 Ant 6.7.2 源码）
+ * 依据：components/style/motion/util.ts 的 genNoMotionStyle =
+ *       @media (prefers-reduced-motion: reduce){ transition:none; animation:none }
+ *   —— 但 Ant 浮层/反馈 9 组件自身并未引用它，属其缺口；本项目统一补全局兜底，
+ *      覆盖全部 3 个 keyframes + 40 处 transition（含 Spin/波纹 之外的遗漏项）。
+ * 依据：components/style/index.tsx 的 genFocusStyle = &:focus-visible
+ *   —— 键盘才出焦点环、鼠标点击不出现；补一条防御规则防止裸 :focus 误用。
+ * ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+button:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible) {
+  outline: none;
+}

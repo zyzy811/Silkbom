@@ -1,0 +1,30 @@
+[package]
+name = "silkbom-gui"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+
+# 交付名是 silkbom.exe（GUI）；CLI 在同 workspace 产出 silkbom_cli.exe。
+[[bin]]
+name = "silkbom"
+path = "src/main.rs"
+
+[dependencies]
+silkbom = { path = "../.." }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard", "accesskit", "links", "system_fonts", "persistence"] }
+egui = "0.37"
+# 组件层：锁版本，避免 0.x 高频发版带来破坏性变更；设计令牌统一在 theme/tokens.rs。
+egui-elegance = "=0.21.1"
+rfd = "0.18"
+crossbeam-channel = "0.5"
+log = { version = "0.4", features = ["kv"] }
+image = { version = "0.25", default-features = false, features = ["ico"] }
+serde = { version = "1", features = ["derive"] }
+# 翻译在编译期嵌入二进制；核心 crate 不依赖本 crate，也没有 locale 状态。
+rust-i18n = "=4.2.4"
+# 「跟随系统」档：按 OS 语言标签决定中文/英文，已在 lockfile 中作为传递依赖存在。
+sys-locale = "0.3"
+
+[dev-dependencies]
+serde_json = "1"

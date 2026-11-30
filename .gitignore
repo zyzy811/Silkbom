@@ -1,0 +1,79 @@
+# ============================================================
+# Silkbom .gitignore
+# 原则：只入库自研代码 + 文档 + 小体积契约/测试产物；
+#       大依赖、工具链、第三方源码、二进制输入样本全部外部重建。
+# 重要：gitignore 行尾不支持行内注释，注释必须单独成行，否则规则失效。
+# 目录职责见 docs/PRODUCT_POSITIONING.md；历史审计稿见 archive/docs/。
+# ============================================================
+
+# --- 大体积依赖与第三方（合计 ~1.3GB，绝不入库）---
+# deps/ Boost 1.85, 1.1GB, re-downloadable
+deps/
+# toolchain/ uv venv + probe binaries + IBOM env, 107MB, rebuildable
+toolchain/
+
+# --- 构建与输出产物（可重新生成）---
+build/
+dist/
+target/
+out/
+
+# --- 输入样本（用户数据；不入库，来源边界见 docs/PRODUCT_POSITIONING.md）---
+# data/ 整目录为用户样本与附属下载（含脚本/文本/oracles），一律不入库
+data/
+
+# --- 编译中间文件与二进制 ---
+*.o
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.dll
+*.so
+*.a
+*.lib
+*.exp
+*.pch
+*.idb
+*.tlog
+*.d
+*.gcda
+*.gcno
+
+# --- Node / JS tests ---
+node_modules/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# --- 编辑器 / IDE / 系统 ---
+.vscode/
+.idea/
+*.suo
+*.user
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
+
+# --- 日志与临时 ---
+*.log
+*.tmp
+*.temp
+*.bak
+# Office lock files
+~$*
+*.part
+*.crdownload
+
+# --- 验证截图（大体积证据，保留在本地供查看，不入库）---
+dist/bom_test_screenshot.png

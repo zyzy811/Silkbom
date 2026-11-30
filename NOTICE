@@ -1,0 +1,27 @@
+Silkbom NOTICE
+==============
+
+Silkbom itself is licensed under GNU GPL v3 only (see LICENSE).
+
+Embedded stroke-font data
+-------------------------
+
+`src/stroke_font/full_glyphs.rs` is a generated data table derived from the
+font converter in InteractiveHtmlBom
+(<https://github.com/openscopeproject/InteractiveHtmlBom>), which itself
+converts KiCad's stroke font (<https://github.com/KiCad/kicad-source-mirror>).
+
+That file carries the following notice:
+
+    newstroke_font.cpp - definitions for automatically converted font
+    Copyright (C) 2010 vladimir uryvaev <vovanius@bk.ru>
+    Copyright (C) 1992-2010 KiCad Developers
+    License: GNU General Public License v2 or later (GPL-2.0-or-later)
+
+The generated table is distributed under the same GPL-2.0-or-later terms.
+The generation script is kept as `archive/scripts/gen_full_glyphs.py` with the
+source SHA256 recorded in the generated file's header. The table contains
+11232 entries covering U+0020..U+2BFF; it does not contain CJK glyphs.
+
+If a future release adds the KiCad CJK stroke-font supplement (MIT-licensed),
+its original MIT notice must be added here before shipping.

@@ -1,0 +1,190 @@
+{
+  "schema_version": "1",
+  "capabilities": [
+    "cadence_export",
+    "rust_generate",
+    "visual_verify"
+  ],
+  "dependencies": [
+    {
+      "id": "system-python",
+      "type": "local-tool",
+      "required": false,
+      "auth_type": "none",
+      "capabilities": [
+        "visual_verify"
+      ],
+      "checks": [
+        {
+          "id": "system-python-binary",
+          "type": "file",
+          "required": false,
+          "paths": [
+            "%LOCALAPPDATA%\\Programs\\Python\\Python3*\\python.exe",
+            "%LOCALAPPDATA%\\Programs\\Python\\Python3*\\python3.exe"
+          ]
+        }
+      ],
+      "setup": {
+        "official_home_url": "https://www.python.org/",
+        "official_docs_url": "https://docs.python.org/3/",
+        "download_url": "https://www.python.org/downloads/",
+        "steps": [
+          "安装系统 Python 3.13 到默认用户目录",
+          "用系统 Python 的 -m pip 安装 requirements-ui.txt",
+          "沙箱禁网时使用镜像源并请求放开网络，不要用内置 Python"
+        ],
+        "verify": "系统 Python 执行导入 playwright 的只读命令，输出 ok",
+        "security": "不保存账号口令；pip 只装公开包；不使用提权安装",
+        "verified_at": "2026-11-23",
+        "applies_to_version": "3.13.x"
+      },
+      "degradation": [
+        {
+          "capability": "visual_verify",
+          "trigger": "系统 Python 不存在，或 playwright 无法导入",
+          "fallback": "跳过截图，只对 IBOM JSON 做静态字段检查（zone 数量、evenodd、bbox）",
+          "user_input": "提供 IBOM JSON 路径",
+          "limitations": "无法做像素级比对；结论只覆盖数据结构，不覆盖渲染",
+          "evidence_label": "部分验证",
+          "recovery": "装齐依赖后重新运行环境检查",
+          "stop_condition": "结论依赖像素比对且无截图可用时停止并说明"
+        }
+      ]
+    },
+    {
+      "id": "cadence-spb",
+      "type": "local-tool",
+      "required": false,
+      "auth_type": "none",
+      "capabilities": [
+        "cadence_export"
+      ],
+      "checks": [
+        {
+          "id": "cdsroot-configured",
+          "type": "env",
+          "required": false,
+          "name": "CDSROOT"
+        },
+        {
+          "id": "extracta-binary",
+          "type": "file",
+          "required": false,
+          "path": "%CDSROOT%\\tools\\bin\\extracta.exe"
+        },
+        {
+          "id": "allegro-binary",
+          "type": "file",
+          "required": false,
+          "path": "%CDSROOT%\\tools\\bin\\allegro.exe"
+        }
+      ],
+      "setup": {
+        "official_home_url": "https://www.cadence.com/",
+        "official_docs_url": "https://support.cadence.com/",
+        "steps": [
+          "安装 Cadence SPB 17.2 并配置 CDSROOT 指向安装根",
+          "配置 CDS_LIC_FILE 指向 license 服务器，不在对话中粘贴 license 内容",
+          "确认 extracta.exe 与 allegro.exe 位于安装根的 tools/bin 下"
+        ],
+        "verify": "只读检查 CDSROOT 已配置且两个可执行文件存在",
+        "security": "license 只存在本机环境变量；不写入仓库或技能文件；不提权、不停安全软件",
+        "verified_at": "2026-11-23",
+        "applies_to_version": "SPB 17.2 S083"
+      },
+      "degradation": [
+        {
+          "capability": "cadence_export",
+          "trigger": "Cadence 工具缺失、license 未配置或无权限",
+          "fallback": "不导出，改用已有的冻结证据层 JSON 继续生成与诊断",
+          "user_input": "已导出的 official JSON 或证据层文件路径",
+          "limitations": "无法为新板生成 bbox 与丝印证据层",
+          "evidence_label": "未验证",
+          "recovery": "配置 license 后重新运行导出流程",
+          "stop_condition": "证据层缺失且核心结论依赖它时停止并报告"
+        }
+      ]
+    },
+    {
+      "id": "rust-silkbom",
+      "type": "local-tool",
+      "required": false,
+      "auth_type": "none",
+      "capabilities": [
+        "rust_generate"
+      ],
+      "checks": [
+        {
+          "id": "silkbom-binary",
+          "type": "file",
+          "required": false,
+          "paths": [
+            "%CARGO_TARGET_DIR%\\release\\silkbom_cli.exe",
+            "%TEMP%\\silkbom-work\\target-cloud\\release\\silkbom_cli.exe",
+            "%TEMP%\\silkbom-work\\target\\release\\silkbom_cli.exe",
+            "target\\release\\silkbom_cli.exe"
+          ]
+        }
+      ],
+      "setup": {
+        "official_home_url": "https://www.rust-lang.org/",
+        "official_docs_url": "https://doc.rust-lang.org/cargo/",
+        "download_url": "https://www.rust-lang.org/tools/install",
+        "steps": [
+          "安装 Rust 工具链",
+          "在仓库根执行 cargo build --release",
+          "确认二进制位于重定向后的 target/release 目录"
+        ],
+        "verify": "只读检查 silkbom 可执行文件存在",
+        "security": "构建失败先看全文错误；不用关闭安全软件或提权的方式绕过文件锁",
+        "verified_at": "2026-11-23",
+        "applies_to_version": "rustc 随本机工具链"
+      },
+      "degradation": [
+        {
+          "capability": "rust_generate",
+          "trigger": "silkbom 二进制缺失或构建失败",
+          "fallback": "只给出命令与参数，不宣称已生成 HTML",
+          "user_input": "用户提供可用的二进制路径或先完成构建",
+          "limitations": "不产出目标文件；流程停在命令层面",
+          "evidence_label": "未验证",
+          "recovery": "构建成功后重新运行环境检查",
+          "stop_condition": "用户要求正式产物且无替代生成器时停止"
+        }
+      ]
+    }
+  ],
+  "functional_degradations": [
+    {
+      "capability": "cadence_export",
+      "trigger": "Cadence 工具或 license 不可用",
+      "fallback": "使用冻结证据层，不执行导出",
+      "user_input": "已有 JSON 或证据层路径",
+      "limitations": "不能为新板生成证据",
+      "evidence_label": "未验证",
+      "recovery": "配置后重检",
+      "stop_condition": "结论依赖新导出且无证据时停止"
+    },
+    {
+      "capability": "rust_generate",
+      "trigger": "silkbom 二进制不可用",
+      "fallback": "只提供命令，不生成产物",
+      "user_input": "可用二进制路径",
+      "limitations": "无 HTML 产出",
+      "evidence_label": "未验证",
+      "recovery": "构建后重检",
+      "stop_condition": "用户要求产物且无生成器时停止"
+    },
+    {
+      "capability": "visual_verify",
+      "trigger": "系统 Python 或可视化依赖不可用",
+      "fallback": "降级为 JSON 静态字段检查",
+      "user_input": "IBOM JSON 路径",
+      "limitations": "不做像素比对",
+      "evidence_label": "部分验证",
+      "recovery": "装齐依赖后重检",
+      "stop_condition": "结论依赖像素证据且无截图时停止"
+    }
+  ]
+}

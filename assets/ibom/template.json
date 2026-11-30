@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "name": "InteractiveHtmlBom (optimized fork)",
+  "source": "external fork: InteractiveHtmlBom/web",
+  "copied_at": "2026-11-23",
+  "template": "ibom.html",
+  "placeholders": [
+    "///CSS///",
+    "///USERCSS///",
+    "///POINTER_EVENTS_POLYFILL///",
+    "///CONFIG///",
+    "///PCBDATA///",
+    "///NAMESPACE///",
+    "///PUREJS///",
+    "///DATAJS///",
+    "///UTILJS///",
+    "///RENDERJS///",
+    "///TABLEUTILJS///",
+    "///IBOMSTATEJS///",
+    "///IBOMCOREJS///",
+    "///IBOMUIJS///",
+    "///IBOMENTRYJS///",
+    "///USERJS///",
+    "///USERHEADER///",
+    "///USERFOOTER///"
+  ],
+  "files": {
+    "ibom.css": "///CSS///",
+    "namespace.js": "///NAMESPACE///",
+    "pure.js": "///PUREJS///",
+    "data.js": "///DATAJS///",
+    "pep.js": "///POINTER_EVENTS_POLYFILL///",
+    "util.js": "///UTILJS///",
+    "render.js": "///RENDERJS///",
+    "table-util.js": "///TABLEUTILJS///",
+    "ibom-state.js": "///IBOMSTATEJS///",
+    "ibom-core.js": "///IBOMCOREJS///",
+    "ibom-ui.js": "///IBOMUIJS///",
+    "ibom-entry.js": "///IBOMENTRYJS///"
+  },
+  "optional_files": {
+    "user.css": "///USERCSS///",
+    "user.js": "///USERJS///",
+    "userheader.html": "///USERHEADER///",
+    "userfooter.html": "///USERFOOTER///"
+  },
+  "note": "PCBDATA and CONFIG are generated at runtime, not loaded from disk. PCBDATA must be replaced LAST. Optional files default to empty string when absent."
+}

@@ -1,0 +1,3 @@
+# Python environment for `PY_UI` (Playwright frontend behaviour regression).
+# Install with the system interpreter you intend to pass as PY_UI.
+playwright==1.65.2

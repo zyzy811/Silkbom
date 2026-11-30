@@ -1,0 +1,3 @@
+# Python environment for `PY_DATA` gates (schema, exportJson, oracle, multi-sample).
+# Keep separate from requirements-ui.txt: the UI gate needs a different interpreter.
+jsonschema==4.26.0

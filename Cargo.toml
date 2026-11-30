@@ -1,0 +1,90 @@
+[package]
+name = "silkbom"
+version = "0.6.0"
+edition = "2021"
+rust-version = "1.87"
+license = "GPL-3.0-only"
+description = "Pure-Rust Allegro BRD parser, BoardIR faithful-core types, and IBOM projection mapper"
+readme = "README.md"
+autoexamples = false
+
+[features]
+parse_debug = []
+# Coarse per-stage timing inside to_board_ir / build_graphics (log::debug! with
+# stage/elapsed_ms KV). Off by default; enables locating build_value hot spots
+# without an external profiler. No-op (zero cost) when disabled.
+timing = []
+
+# Cargo build-performance guide (2026-11): keep line tables for useful panic
+# backtraces in our own crates, drop debug info for dependencies entirely.
+# Full debug symbols remain available via an explicit profile if ever needed.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# CLI arguments (derive API). Replaces the hand-rolled take_option parser;
+# MSRV 1.74 for clap 4.6 stays below the core's 1.87.
+clap = { version = "4.6", features = ["derive"] }
+# Diagnostic facade only. The library never installs a logger; ports decide
+# where records go. `kv` carries stage/offset/type as structured fields.
+log = { version = "0.4", features = ["kv"] }
+# 本地时间：GUI/CLI 人类可读日志前缀的 HH:MM:SS.mmm；不引入时间库。
+libc = "0.2"
+# Faster hasher for the object-table maps (u32 keys). ahash keeps a per-process
+# random seed (DoS resistance) while being ~2x faster than std's SipHash for
+# integer keys — the object-table lookups are the stage-2 hot path.
+ahash = "0.8"
+# gzip for the inline pcbdata blob The
+# `rust_backend` feature = miniz_oxide, pure Rust (no C toolchain), keeping the
+# single-binary distribution intact. `mtime=0` in the GzBuilder makes the output
+# deterministic so golden tests can keep byte-comparing.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+proptest = "1"
+
+[[bin]]
+name = "silkbom_cli"
+path = "src/bin/silkbom.rs"
+
+[[example]]
+name = "pipeline"
+path = "dev/examples/pipeline.rs"
+
+[[example]]
+name = "probe_comp_value"
+path = "dev/examples/probe_comp_value.rs"
+
+[[example]]
+name = "probe_memory"
+path = "dev/examples/probe_memory.rs"
+
+[[example]]
+name = "probe_outline"
+path = "dev/examples/probe_outline.rs"
+
+[[example]]
+name = "probe_x01_direction"
+path = "dev/examples/probe_x01_direction.rs"
+
+[[example]]
+name = "probe_x30_class16_17"
+path = "dev/examples/probe_x30_class16_17.rs"
+
+[[example]]
+name = "probe_x30_dump"
+path = "dev/examples/probe_x30_dump.rs"
+
+[[example]]
+name = "profile"
+path = "dev/examples/profile.rs"
+
+[workspace]
+members = ["crates/silkbom-gui"]
+default-members = ["."]
+resolver = "2"
