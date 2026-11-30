@@ -39,7 +39,7 @@ for arg in "$@"; do
     --strict) STRICT=1 ;;
     --env) ENV_ONLY=1; [[ -z "$MODE" ]] && MODE="--env" ;;
     -h|--help) MODE="--help" ;;
-    --compile|--build|--verify|--quick|--build-gui|--test-gui|--sync-bin|--audit-git)
+    --compile|--build|--verify|--quick|--build-gui|--test-gui|--sync-bin|--audit-git|--fingerprint)
       [[ -z "$MODE" ]] && MODE="$arg" ;;
     --*) ;;  # mode-specific flags are validated by the mode itself
     *) [[ -z "$ENV_FILTER" ]] && ENV_FILTER="$arg" ;;
@@ -212,6 +212,73 @@ sync_gui_binary() {
   echo "[sync-gui] synced -> ${dst#"$ROOT"/}"
 }
 
+# ---------------------------------------------------------------------------
+# Freshness by CONTENT fingerprint, not mtime.
+# Each deliverable declares its own dependency set: editing GUI code must not
+# invalidate the CLI, while a real change in assets/ibom or src must. A bare
+# `touch` changes nothing, and a fresh checkout needs no manual timestamp hacks.
+# Records are written by build.sh next to dist/ so a manual `cargo build`
+# cannot silently satisfy --verify.
+# ---------------------------------------------------------------------------
+freshness_file() { printf '%s/.freshness/%s.sha256' "$OUT" "$1"; }
+
+fingerprint() {
+  local kind="$1" paths abs=() p
+  case "$kind" in
+    cli) paths=(src assets/ibom Cargo.toml Cargo.lock build.rs build.sh dev/build-tools) ;;
+    gui) paths=(crates/silkbom-gui src assets/ibom Cargo.toml Cargo.lock build.rs build.sh dev/build-tools) ;;
+    *) echo "unknown freshness kind: $kind" >&2; return 1 ;;
+  esac
+  for p in "${paths[@]}"; do abs+=("$ROOT/$p"); done
+  # Stream each file through a loop: xargs -0 can fail on Windows when the
+  # inherited environment is close to the exec size limit.
+  find "${abs[@]}" -type f -print0 2>/dev/null \
+    | sort -z \
+    | while IFS= read -r -d '' f; do sha256sum "$f"; done \
+    | sha256sum | cut -d' ' -f1
+}
+
+record_fresh() {
+  local kind="$1" fp
+  fp="$(fingerprint "$kind")" || return 1
+  mkdir -p "$OUT/.freshness"
+  printf '%s\n' "$fp" > "$(freshness_file "$kind")"
+}
+
+# up_to_date <kind>: content matches the last recorded build.
+up_to_date() {
+  local kind="$1" f fp
+  f="$(freshness_file "$kind")"
+  [[ -f "$f" ]] || return 1
+  fp="$(fingerprint "$kind")" || return 1
+  [[ "$(cat "$f")" == "$fp" ]]
+}
+
+check_fresh() {
+  local kind="$1" binary="$2" f fp
+  [[ -f "$binary" || -f "$binary.exe" ]] || {
+    echo "[verify] MISSING $kind binary: $binary" >&2
+    return 1
+  }
+  f="$(freshness_file "$kind")"
+  if [[ ! -f "$f" ]]; then
+    echo "[verify] NO FRESHNESS RECORD for $kind (run build.sh --compile / --build-gui once)" >&2
+    return 1
+  fi
+  fp="$(fingerprint "$kind")" || return 1
+  if [[ "$(cat "$f")" != "$fp" ]]; then
+    echo "[verify] STALE $kind: dependency content changed since the last build" >&2
+    echo "[verify] rebuild with 'bash build.sh --compile' (CLI) or '--build-gui' (GUI)" >&2
+    return 1
+  fi
+}
+
+# --- --fingerprint: print the content fingerprint for a deliverable --------
+if [[ "$MODE" == "--fingerprint" ]]; then
+  fingerprint "${ENV_FILTER:-cli}"
+  exit $?
+fi
+
 # --- --sync-bin: sync an already-built release exe (no compile) ------------
 if [[ "$MODE" == "--sync-bin" ]]; then
   sync_binary
@@ -221,8 +288,13 @@ fi
 # --- --build-gui: compile release GUI, then sync its exe to dist/ ------
 if [[ "$MODE" == "--build-gui" ]]; then
   echo "[build-gui] Rust authoritative: silkbom (GUI release)"
-  run_timed "build-gui/rust-release" 180000 600000 -- \
-    cargo build --release --manifest-path "$ROOT/Cargo.toml" -p silkbom-gui --bin silkbom
+  if [[ "${BUILD_FRESH:-0}" == "1" ]] || ! up_to_date gui || [[ ! -f "$GUI_BIN" && ! -f "$GUI_BIN.exe" ]]; then
+    run_timed "build-gui/rust-release" 180000 600000 -- \
+      cargo build --release --manifest-path "$ROOT/Cargo.toml" -p silkbom-gui --bin silkbom
+    record_fresh gui
+  else
+    echo "[build-gui] up to date (fingerprint unchanged); skipping cargo"
+  fi
   sync_gui_binary
   exit $?
 fi
@@ -346,26 +418,6 @@ probe_env() {
   done
 }
 
-# --verify never recompiles, so a binary built before a source/template change
-# silently invalidates the delivery gates. Catch the common case by mtime;
-# cargo/git checkouts are not a substitute for an explicit --compile.
-check_fresh_cli() {
-  local binary="$SILKBOM" newer=""
-  [[ -f "$binary" ]] || binary="$SILKBOM.exe"
-  newer="$(find "$ROOT/src" "$ROOT/crates" "$ROOT/assets/ibom" -type f -newer "$binary" -print -quit 2>/dev/null || true)"
-  if [[ -z "$newer" ]]; then
-    for f in "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$ROOT/build.rs"; do
-      if [[ -f "$f" && "$f" -nt "$binary" ]]; then newer="$f"; break; fi
-    done
-  fi
-  if [[ -n "$newer" ]]; then
-    echo "[verify] STALE CLI: ${newer#"$ROOT"/} is newer than the release binary" >&2
-    echo "[verify] run 'bash build.sh --compile' before --verify" >&2
-    return 1
-  fi
-  return 0
-}
-
 # run_gated <group> <run_timed args...>: skip (or fail under --strict) when the
 # group is unavailable or when ENV_FILTER selects another group.
 run_gated() {
@@ -418,8 +470,13 @@ do_compile() {
   if [[ "${BUILD_FRESH:-0}" == "1" ]]; then
     echo "  [fresh] removing $RUST_TARGET_DIR before build (BUILD_FRESH=1)"
     rm -rf "$RUST_TARGET_DIR"
+    run_timed "compile/rust-release" 90000 180000 -- cargo "${cargo_args[@]}"
+  elif up_to_date cli && [[ -f "$SILKBOM" || -f "$SILKBOM.exe" ]]; then
+    echo "[compile] up to date (fingerprint unchanged); skipping cargo"
+  else
+    run_timed "compile/rust-release" 90000 180000 -- cargo "${cargo_args[@]}"
   fi
-  run_timed "compile/rust-release" 90000 180000 -- cargo "${cargo_args[@]}"
+  record_fresh cli
   # Keep a runnable copy beside the delivered artifacts (shared with --sync-bin).
   sync_binary
   echo "[compile] OK: Rust binary ready"
@@ -457,7 +514,7 @@ do_verify() {
       echo "  MISSING: $SILKBOM (run build.sh --compile first)" >&2
       return 1
     }
-    check_fresh_cli || return 1
+    check_fresh cli "$SILKBOM" || return 1
     resolve_primary_samples || return 1
 
     echo "[verify 0] export primary board (Rust delivery)"
@@ -512,7 +569,6 @@ do_verify() {
   if command -v cargo-nextest >/dev/null 2>&1; then
     run_gated rust "verify/3-rust-lib" 60000 180000 -- cargo test --manifest-path "$ROOT/Cargo.toml" --lib --quiet
     run_gated rust "verify/3-rust-gate" 180000 240000 -- cargo nextest run --manifest-path "$ROOT/Cargo.toml" -E 'kind(test) | kind(bin)' --no-fail-fast
-    run_gated rust "verify/3-doc-test"  60000 180000 -- cargo test --manifest-path "$ROOT/Cargo.toml" --doc --quiet
   else
     run_gated rust "verify/3-rust-gate" 90000 240000 -- cargo test --manifest-path "$ROOT/Cargo.toml" --quiet
   fi
@@ -537,11 +593,13 @@ fi
 if [[ "$MODE" == "--help" || ( "$MODE" != "--build" && -n "$MODE" ) ]]; then
   [[ "$MODE" == "--help" ]] || echo "unknown mode: $MODE" >&2
   echo "usage: build.sh [--compile|--build|--verify [group]|--quick|--build-gui|--test-gui|--env]" >&2
-  echo "       build.sh [--sync-bin|--audit-git] [--strict]" >&2
+  echo "       build.sh [--sync-bin|--audit-git|--fingerprint cli|gui] [--strict]" >&2
   echo "  build gates: --compile --build --verify --quick" >&2
   echo "  GUI gates:   --build-gui --test-gui" >&2
   echo "  maintenance: --sync-bin --audit-git --env" >&2
   echo "  verify groups: rust cli samples data js ui (default: all available)" >&2
+  echo "  freshness: content fingerprints in dist/.freshness (no touch needed);" >&2
+  echo "             BUILD_FRESH=1 forces a from-scratch cargo build" >&2
   echo "  --strict: missing environment fails instead of skip+warn (for CI)" >&2
   if [[ "$MODE" == "--help" ]]; then exit 0; else exit 2; fi
 fi

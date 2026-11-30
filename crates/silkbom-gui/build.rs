@@ -1,14 +1,35 @@
 //! Windows-only resource build: embed the app icon and VERSIONINFO into
 //! `silkbom.exe` (GUI) without adding a resource-crate dependency.
+//!
+//! Also declares the compile-time inputs read by macros (`locales/*.yml` via
+//! `rust_i18n!`) and `include_bytes!` (assets). Without these declarations a
+//! text-only translation edit does not recompile this crate and historically
+//! required touching a source file.
 
-#[cfg(windows)]
 use std::path::{Path, PathBuf};
 
-#[cfg(windows)]
 fn main() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for dir in ["locales", "assets"] {
+        let Ok(entries) = std::fs::read_dir(manifest_dir.join(dir)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
+    println!("cargo:rerun-if-changed=build.rs");
+    #[cfg(windows)]
+    windows_main();
+}
+
+#[cfg(windows)]
+fn windows_main() {
     use std::env;
     use std::fs;
-    use std::path::PathBuf;
     use std::process::Command;
 
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -170,6 +191,3 @@ fn find_rc_under(root: &Path, host_arch: &str) -> Option<PathBuf> {
     }
     None
 }
-
-#[cfg(not(windows))]
-fn main() {}

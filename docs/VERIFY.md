@@ -16,6 +16,7 @@
 | `bash dev/scripts/setup_test_env.sh` | 一次性准备数据 venv 与 npm 依赖，并检查 UI 解释器 |
 | `bash build.sh --build-gui` / `--test-gui` | release GUI 同步 / GUI 测试 + CLI parity（独立于默认链） |
 | `bash build.sh --sync-bin` / `--audit-git` | 补同步已编译 CLI / 仓库体积与泄漏审计 |
+| `bash build.sh --fingerprint cli\|gui` | 打印交付产物的内容指纹（排查看是否过期） |
 | `BUILD_FRESH=1 bash build.sh --compile` | 清空 cargo target 后全新构建 |
 
 裸 `cargo build --release` 不更新 `dist/`（Cargo 无链接后钩子）。`--perf` 已移除；性能剖析改为手动 example。
@@ -44,7 +45,9 @@ PY_UI=<带 playwright 的 python> bash build.sh --env
 
 ## 验证链
 
-`--verify` 主链只消费 Rust 产物，前端回归只加载 silkbom HTML。源码/模板/Cargo 输入比 release CLI 新时，preflight 直接报 `STALE CLI` 并要求先 `--compile`，避免用旧二进制跑出误导性失败。门禁按环境分组：`rust`(cargo)、`cli`(release exe)、`samples`(manifest+.brd)、`data`(Python/jsonschema)、`js`(node/acorn)、`ui`(Python/playwright)；探测结果打印为 `[env] capability table`，不可用组输出 `[SKIP]`，`--strict` 下输出 `[FAIL]`。verify0 导出是所有非 rust 组的公共前置，不参与过滤。阶段：verify0（parse/project + supported 样本）→ verify/1（exportJson 契约、Node JS 纯函数）→ verify/2（preview/brd 与 render/official 两份 Silkbom 模板 HTML + 前端行为）→ verify/3（Rust gate + clippy + fmt）→ verify/4（多样本结构）→ verify/5–7（3 个 raw mil oracle）。gate 名称与结果以当次输出为准。
+`--verify` 主链只消费 Rust 产物，前端回归只加载 silkbom HTML。产物是否过期由**内容指纹**判定，不按 mtime：CLI 只依赖 `src/`、`assets/ibom/`、根 Cargo/build 文件；GUI 额外依赖 `crates/silkbom-gui/`（含 locales 与 assets）。因此只改 GUI 不会误报 CLI stale，单纯 `touch` 或重新 checkout 不会造成假过期；依赖内容真实变化才报 `STALE` 并要求先重建。指纹记录写在 `dist/.freshness/`，由 build.sh 在编译成功后生成，可用 `--fingerprint cli|gui` 查看。门禁按环境分组：`rust`(cargo)、`cli`(release exe)、`samples`(manifest+.brd)、`data`(Python/jsonschema)、`js`(node/acorn)、`ui`(Python/playwright)；探测结果打印为 `[env] capability table`，不可用组输出 `[SKIP]`，`--strict` 下输出 `[FAIL]`。verify0 导出是所有非 rust 组的公共前置，不参与过滤。阶段：verify0（parse/project + supported 样本）→ verify/1（exportJson 契约、Node JS 纯函数）→ verify/2（preview/brd 与 render/official 两份 Silkbom 模板 HTML + 前端行为）→ verify/3（Rust gate + clippy + fmt；零用例的 doc-test 已移除）→ verify/4（多样本结构）→ verify/5–7（3 个 raw mil oracle）。gate 名称与结果以当次输出为准。
+
+GUI 的 `build.rs` 显式声明 `locales/*.yml` 与 `assets/*` 为编译输入（`rust_i18n!` / `include_bytes!` 自己不声明文案文件），所以只改翻译文案也会触发 cargo 重编，不再需要 touch 源码。模板/CSS/JS 变化由根 `build.rs` 的 `rerun-if-changed` 触发 release 重编；`--verify` 每次都重新生成验证 HTML，无需手动跑 `gen_verify_html.sh`。
 
 三个 oracle 共用单一 BoardIR 1.0.0：zone 结构只读整数 nm path；zone 等价门禁在 Python 侧乘 `1/25400` 后与 raw mil exportJson 比对；VALUE 不涉几何。
 
@@ -79,5 +82,5 @@ cargo build --manifest-path Cargo.toml --timings
 
 ## 提交前
 
-- 日常 `bash build.sh --quick`；换机先 `bash dev/scripts/setup_test_env.sh` + `bash build.sh --env`；改模板/构建脚本再 `--compile` + `--verify`；改 `assets/ibom/*` 后必须重建 release 并跑 `dev/scripts/gen_verify_html.sh`。
+- 日常 `bash build.sh --quick`；换机先 `bash dev/scripts/setup_test_env.sh` + `bash build.sh --env`；改模板/构建脚本/GUI 后按提示 `--compile` / `--build-gui`，再跑 `--verify`（验证 HTML 自动生成）。
 - 新行为补门禁；断言能失败；不写用户样本路径、内部位号或硬编码 PASS 数。规范细则见 [DEVELOPMENT.md](DEVELOPMENT.md)。

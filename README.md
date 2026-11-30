@@ -32,6 +32,7 @@ bash build.sh --verify    # 全门禁；缺环境跳过+警告，--strict 强制
 bash build.sh --env       # 查看环境能力表
 bash build.sh --build-gui # release GUI 同步
 bash build.sh --test-gui  # GUI 测试 + CLI parity
+bash build.sh --fingerprint cli  # 排查看 CLI 产物是否过期（内容指纹）
 ```
 
 交付必须走 `build.sh`：裸 `cargo build --release` 不更新 `dist/`。换机先 `bash dev/scripts/setup_test_env.sh`，再 `bash build.sh --env` 看环境；构建只需 Rust，验证另需 Python + Node。细节见 [VERIFY.md](docs/VERIFY.md)。

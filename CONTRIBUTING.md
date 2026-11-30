@@ -15,7 +15,7 @@ bash build.sh --build     # 产出交付 HTML
 bash build.sh --verify    # 提交前全量验证；缺环境跳过+警告，CI 加 --strict
 ```
 
-改 `assets/ibom/*` 后必须 `bash build.sh --compile` 重建同步 release，再运行 `dev/scripts/gen_verify_html.sh`，否则前端回归仍读旧内嵌模板。
+`--verify` 用内容指纹（`dist/.freshness/`）判断产物是否过期：只改 GUI 不会误报 CLI stale，`touch` 也不会造成假过期；真实内容变化必须重新 `--compile` / `--build-gui`。改 `assets/ibom/*` 后跑 `--compile` + `--verify` 即可，`--verify` 会自动重新生成验证 HTML，不必手动调用 `gen_verify_html.sh`。GUI 文案/图标是构建期输入，cargo 会自动重编，无需 touch 源码。需要排查指纹时用 `bash build.sh --fingerprint cli|gui`；彻底重编用 `BUILD_FRESH=1 bash build.sh --compile`。
 
 ## 提交要求
 
