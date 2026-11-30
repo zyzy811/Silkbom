@@ -99,8 +99,10 @@ pub const FIELD_LABEL_WIDTH: f32 = 128.0;
 /// 按钮紧贴控件右侧，故只预留自身宽度 + 一个 SPACE_2 间距。
 pub const FIELD_RESET_BUTTON_WIDTH: f32 = 30.0;
 /// 中间控件左对齐并设上限，右侧空白留给恢复默认按钮。
+/// 路径字段例外：用满剩余宽度显示长路径，不套这个上限。
 pub const FIELD_CONTROL_MAX_WIDTH: f32 = 360.0;
-pub const FIELD_PATH_BUTTONS_WIDTH: f32 = 112.0;
+/// 路径行里「选择目录」按钮的槽宽，放满后恢复默认按钮紧跟其后。
+pub const FIELD_PATH_BUTTON_SLOT: f32 = FIELD_RESET_BUTTON_WIDTH + SPACE_1;
 pub const FIELD_APPLY_SLOT: f32 = 56.0;
 /// 所有设置/队列行的统一高度：容纳最大的控件（Select 的 Medium 档约 30px），
 /// 标签与控件按行中线对齐，展开下拉不再撑高所在行。

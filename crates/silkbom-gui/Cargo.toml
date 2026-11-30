@@ -14,14 +14,12 @@ path = "src/main.rs"
 silkbom = { path = "../.." }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard", "accesskit", "links", "system_fonts", "persistence"] }
 egui = "0.37"
-# GitHub 徽章复用 HTML SVG path，直接 flatten 到 epaint PathShape；不引入 resvg。
-epaint = "0.37"
 # 组件层：锁版本，避免 0.x 高频发版带来破坏性变更；设计令牌统一在 theme/tokens.rs。
 egui-elegance = "=0.21.1"
 rfd = "0.18"
 crossbeam-channel = "0.5"
 log = { version = "0.4", features = ["kv"] }
-image = { version = "0.25", default-features = false, features = ["ico"] }
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 serde = { version = "1", features = ["derive"] }
 # 翻译在编译期嵌入二进制；核心 crate 不依赖本 crate，也没有 locale 状态。
 rust-i18n = "=4.2.4"

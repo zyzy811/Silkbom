@@ -3172,7 +3172,6 @@ dependencies = [
  "eframe",
  "egui",
  "egui-elegance",
- "epaint",
  "image",
  "log",
  "rfd",

@@ -35,7 +35,7 @@ use crate::settings::{
 };
 use crate::theme::{
     current, icon, AccentChoice, EMPTY_STATE_ICON_SIZE, FIELD_APPLY_SLOT, FIELD_CONTROL_MAX_WIDTH,
-    FIELD_LABEL_WIDTH, FIELD_PATH_BUTTONS_WIDTH, FIELD_RESET_BUTTON_WIDTH, FIELD_ROW_HEIGHT,
+    FIELD_LABEL_WIDTH, FIELD_PATH_BUTTON_SLOT, FIELD_RESET_BUTTON_WIDTH, FIELD_ROW_HEIGHT,
     FONT_BODY, FONT_MONO, FONT_SMALL, LOG_MAX_HEIGHT, LOG_MIN_HEIGHT, LOG_RAIL_WIDTH,
     META_TYPE_WIDTH, META_UNIT_WIDTH, META_VERSION_WIDTH, QUEUE_ACTION_SLOT, QUEUE_REMOVE_SLOT,
     RADIUS_MD, SEGMENT_CONTROL_WIDTH, SLIDER_ROW_HEIGHT, SPACE_1, SPACE_2,
@@ -128,6 +128,17 @@ fn color_swatch(ui: &mut Ui, id: &str, color: Color32, selected: bool, label: &s
 ///
 /// `Ui::add_sized` 内部用 `centered_and_justified`，短文本会在固定槽里居中；
 /// 字段标签与路径文本必须贴同一条左基线，因此改用左对齐布局分配同样的尺寸。
+/// 路径字段用满剩余宽度显示长路径，其他控件保持统一上限；
+/// 返回的是控件区宽度，恢复按钮另占行尾预留槽。
+fn field_control_width(field: GuiField, available: f32, reset_reserve: f32) -> f32 {
+    let available = available - reset_reserve;
+    if matches!(field, GuiField::TemplateDir | GuiField::OutputDir) {
+        available.max(80.0)
+    } else {
+        available.clamp(80.0, FIELD_CONTROL_MAX_WIDTH)
+    }
+}
+
 fn left_sized(ui: &mut Ui, size: Vec2, widget: impl egui::Widget) -> Response {
     // 横向贴左槽边、纵向按行中线居中；Align::LEFT 在横排里等价于顶部对齐，
     // 会让标题与 30px 高的下拉框呈现"上对齐"错觉。
@@ -640,14 +651,14 @@ impl SilkbomApp {
                         ui.add_space(SPACE_2);
                         let row_height = FIELD_ROW_HEIGHT;
                         // 恢复按钮紧贴控件右侧，只有显示它的行才预留自身宽度 + 间距。
-                        // 不显示的行控件用满可用宽度（仍受 FIELD_CONTROL_MAX_WIDTH 上限）。
+                        // 路径字段用满剩余宽度显示长路径，其他控件受 FIELD_CONTROL_MAX_WIDTH 上限。
                         let reset_reserve = if field.shows_reset() {
                             FIELD_RESET_BUTTON_WIDTH + SPACE_2
                         } else {
                             0.0
                         };
-                        let control_width = (ui.available_width() - reset_reserve)
-                            .clamp(80.0, FIELD_CONTROL_MAX_WIDTH);
+                        let control_width =
+                            field_control_width(field, ui.available_width(), reset_reserve);
                         ui.allocate_ui_with_layout(
                             Vec2::new(control_width, row_height),
                             Layout::left_to_right(Align::Center),
@@ -725,7 +736,7 @@ impl SilkbomApp {
                                             .map(|path| path.to_string_lossy().into_owned())
                                             .unwrap_or_else(|| tr("common.builtin_template"));
                                         let path_width =
-                                            (control_width - FIELD_PATH_BUTTONS_WIDTH).max(64.0);
+                                            (control_width - FIELD_PATH_BUTTON_SLOT).max(64.0);
                                         left_sized(
                                             ui,
                                             Vec2::new(path_width, row_height),
@@ -757,7 +768,7 @@ impl SilkbomApp {
                                             .map(|path| path.to_string_lossy().into_owned())
                                             .unwrap_or_else(|| tr("common.auto_output_dir"));
                                         let path_width =
-                                            (control_width - FIELD_PATH_BUTTONS_WIDTH).max(64.0);
+                                            (control_width - FIELD_PATH_BUTTON_SLOT).max(64.0);
                                         left_sized(
                                             ui,
                                             Vec2::new(path_width, row_height),
@@ -2080,6 +2091,23 @@ mod tests {
     }
 
     #[test]
+    fn path_fields_take_available_width_and_keep_buttons_together() {
+        let available = 900.0;
+        let reserve = FIELD_RESET_BUTTON_WIDTH + SPACE_2;
+        let path_width = field_control_width(GuiField::TemplateDir, available, reserve);
+        let capped_width = field_control_width(GuiField::Unit, available, reserve);
+        assert!(
+            path_width > FIELD_CONTROL_MAX_WIDTH,
+            "path field must not be capped: {path_width}"
+        );
+        assert_eq!(capped_width, FIELD_CONTROL_MAX_WIDTH);
+        // 路径文本占满控件减去单个按钮槽，按钮贴控件右缘；
+        // 恢复按钮紧随控件之后，二者只隔一个 SPACE_2。
+        assert_eq!(FIELD_PATH_BUTTON_SLOT, FIELD_RESET_BUTTON_WIDTH + SPACE_1);
+        assert!(path_width - FIELD_PATH_BUTTON_SLOT > 600.0);
+    }
+
+    #[test]
     fn fixed_slot_labels_share_one_left_baseline() {
         let mut edges = Vec::new();
         let mut item_gap = 0.0;
@@ -2096,7 +2124,7 @@ mod tests {
                 let path = left_sized(
                     ui,
                     Vec2::new(
-                        FIELD_CONTROL_MAX_WIDTH - FIELD_PATH_BUTTONS_WIDTH,
+                        FIELD_CONTROL_MAX_WIDTH - FIELD_PATH_BUTTON_SLOT,
                         FIELD_ROW_HEIGHT,
                     ),
                     egui::Label::new("内置模板").truncate(),
@@ -2121,7 +2149,7 @@ mod tests {
         assert!((edges[1].0 - expected).abs() < f32::EPSILON, "{edges:?}");
         assert!(edges[0].1 < FIELD_LABEL_WIDTH, "{edges:?}");
         assert!(
-            edges[1].1 < FIELD_CONTROL_MAX_WIDTH - FIELD_PATH_BUTTONS_WIDTH,
+            edges[1].1 < FIELD_CONTROL_MAX_WIDTH - FIELD_PATH_BUTTON_SLOT,
             "{edges:?}"
         );
     }
