@@ -318,3 +318,24 @@ fn elegance_is_version_pinned() {
         "egui-elegance must be pinned; 0.x has frequent breaking releases"
     );
 }
+
+#[test]
+fn github_repo_link_is_shared_by_html_and_gui() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    const URL: &str = "https://github.com/zyzy811/Silkbom";
+    let html = fs::read_to_string(root.join("../../assets/ibom/ibom.html")).expect("html source");
+    let github = fs::read_to_string(root.join("src/ui/github.rs")).expect("github module");
+    let pages = fs::read_to_string(root.join("src/ui/pages.rs")).expect("pages source");
+    assert!(
+        html.contains(&format!(r#"href="{URL}""#)) && html.contains("id=\"about-self-badge\""),
+        "HTML Silkbom badge must link to the project repository"
+    );
+    assert!(
+        github.contains(&format!(r#"REPO_URL: &str = "{URL}""#)),
+        "GUI must point at the same repository"
+    );
+    assert!(
+        pages.contains("github::badge(") && pages.contains("github::REPO_URL"),
+        "About card must render and open the GitHub badge"
+    );
+}

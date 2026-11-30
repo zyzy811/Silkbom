@@ -518,7 +518,7 @@ impl SilkbomApp {
         self.note_invalid(&invalid);
     }
 
-    fn open_path(&mut self, path: &Path) {
+    pub(crate) fn open_path(&mut self, path: &Path) {
         if let Err(error) = open_in_shell(path) {
             self.note_error(
                 t!(

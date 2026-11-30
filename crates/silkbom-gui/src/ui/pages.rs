@@ -1,7 +1,9 @@
 //! 右侧内容页。首页聚焦转换，HTML 参数独立成页，设置只放应用配置。
 //! 所有页面单列纵向铺满，不按窗口宽度拆成多列。
 
-use super::{Page, SilkbomApp};
+use std::path::Path;
+
+use super::{github, Page, SilkbomApp};
 use crate::i18n::tr;
 use crate::settings::{HtmlSection, SettingsGroup};
 use crate::theme::{current, icon, CONVERT_ACTION_SLOT_WIDTH, SPACE_2, SPACE_4};
@@ -178,9 +180,14 @@ fn config_and_about(app: &mut SilkbomApp, ui: &mut Ui) {
 
     Card::new().heading(tr("page.about")).show(ui, |ui| {
         ui.take_available_width();
-        ui.horizontal(|ui| {
-            ui.strong("Silkbom");
-            ui.label(format!("v{}", env!("CARGO_PKG_VERSION")));
-        });
+        let link = github::badge(
+            ui,
+            app.settings.accent,
+            format!("Silkbom v{}", env!("CARGO_PKG_VERSION")),
+        )
+        .on_hover_text(tr("app.github_repo"));
+        if link.clicked() {
+            app.open_path(Path::new(github::REPO_URL));
+        }
     });
 }

@@ -683,6 +683,22 @@ def language(page):
 def settings_ui(page):
     page.evaluate("IBOM.bom.openSettings()")
     page.wait_for_timeout(150)
+    # <label> 会让浏览器把悬停联动到它关联的首个按钮；主题/语言行必须是
+    # 普通 div，否则悬停任一选项会同时点亮另一个按钮（与顶栏/引脚组不一致）。
+    hover_states = {}
+    for group_id in ("themeSeg", "languageSeg", "highlightPin1Container"):
+        buttons = page.locator(f"#{group_id} .seg-btn")
+        buttons.nth(min(1, buttons.count() - 1)).hover()
+        page.wait_for_timeout(250)
+        hover_states[group_id] = page.evaluate("""(id) => ({
+          rowTag: document.getElementById(id).closest('.ant-form-item').tagName,
+          hovered: [...document.querySelectorAll('#' + id + ' .seg-btn:hover')]
+            .map(btn => btn.dataset.value)
+        })""", group_id)
+    check(all(v["rowTag"] == "DIV" and len(v["hovered"]) == 1
+              for v in hover_states.values()),
+          "segmented hover highlights exactly one button in every settings row",
+          f"hover={hover_states}")
     ui = page.evaluate("""() => {
       const label = k => document.querySelector(`.ant-form-label[data-i18n="${k}"]`);
       const scope = k => {
@@ -728,6 +744,11 @@ def settings_ui(page):
         reset: btns.map(b => b.textContent.trim()),
         resetHandlers: btns.map(b => b.getAttribute('onclick')),
         groups: document.querySelectorAll('.settings-group').length,
+        selfRepo: (() => {
+          const badge = document.getElementById('about-self-badge');
+          return {tag: badge && badge.tagName, href: badge && badge.getAttribute('href'),
+                  target: badge && badge.target, text: badge && badge.textContent.trim()};
+        })(),
         segments: [...document.querySelectorAll(
           '.button-group, #themeSeg .mark-when-segmented, '
           + '#languageSeg .mark-when-segmented, #highlightPin1Container .mark-when-segmented')]
@@ -747,6 +768,11 @@ def settings_ui(page):
           and all(s["h"] == 32 and s["btnH"] == 28 and s["pad"] == "1px"
                   and s["border"] == "1px" for s in ui["segments"]),
           "all segmented groups share the 32px top-bar style", f"segments={ui['segments']}")
+    check(ui["selfRepo"]["tag"] == "A"
+          and ui["selfRepo"]["href"] == "https://github.com/zyzy811/Silkbom"
+          and ui["selfRepo"]["target"] == "_blank"
+          and ui["selfRepo"]["text"] == "Silkbom v1.0",
+          "Silkbom badge links to the project GitHub repository", f"repo={ui['selfRepo']}")
     check(len(ui["rows"]) == 4
           and all(r["stacked"] and r["actionsW"] > 0 and r["w"] >= 50 for r in ui["rows"]),
           "slider rows stack title above actions", f"rows={ui['rows']}")

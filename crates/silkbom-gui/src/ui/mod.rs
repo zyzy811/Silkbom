@@ -3,6 +3,7 @@
 //! 本模块是 `app` 的子模块，可直接访问 `SilkbomApp` 的私有状态；
 //! 所有颜色、圆角、字号、图标来自 `crate::theme::tokens`。
 
+mod github;
 mod nav;
 mod pages;
 mod status_bar;

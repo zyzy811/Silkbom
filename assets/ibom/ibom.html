@@ -562,14 +562,14 @@
           </div>
           <div class="settings-group">
             <div class="settings-group-title" data-i18n="menu.group.appearance">外观和语言</div>
-            <label class="ant-form-item">
+            <div class="ant-form-item">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.colorTheme" title="界面主题">主题</span>
               <span id="themeSeg" class="settings-seg-mount"></span>
-            </label>
-            <label class="ant-form-item">
+            </div>
+            <div class="ant-form-item">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.language" title="界面语言">语言</span>
               <span id="languageSeg" class="settings-seg-mount"></span>
-            </label>
+            </div>
           </div>
           <div class="settings-reset-row">
             <div class="settings-reset-title" data-i18n="menu.settings.resetTitle">恢复默认设置</div>
@@ -593,7 +593,9 @@
             <div class="ant-form-item settings-item-stack">
               <span class="about-credit">
                 <span class="about-line about-line-self">
-                  <span id="about-self-badge" class="about-badge about-badge-self" data-i18n-title="menu.aboutSelf" title="Silkbom 改造版本">Silkbom v1.0</span>
+                  <a id="about-self-badge" class="about-badge about-badge-self about-self-link"
+                     href="https://github.com/zyzy811/Silkbom" target="_blank" rel="noopener"
+                     data-i18n-title="menu.aboutSelfRepo" title="打开 Silkbom GitHub 仓库">Silkbom v1.0</a>
                 </span>
                 <span class="about-line about-line-upstream">
                   <a id="github-link" class="about-github" target="_blank" rel="noopener"

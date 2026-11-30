@@ -71,6 +71,7 @@ app.confirm_overwrite: "Overwrite"
 app.exit: "Exit"
 app.panic_heading: "Unexpected error"
 app.panic_body: "The application caught an error and the UI may be inconsistent. Save your work, then restart or exit."
+app.github_repo: "Open Silkbom GitHub repository"
 app.panic_startup: "Startup failed"
 
 log.bbox_base: "bbox: PLACE_BOUND %{count}"

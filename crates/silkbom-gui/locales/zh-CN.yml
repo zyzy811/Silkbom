@@ -71,6 +71,7 @@ app.confirm_overwrite: "确认覆盖"
 app.exit: "退出程序"
 app.panic_heading: "运行时异常"
 app.panic_body: "程序捕获到异常，界面可能处于不一致状态。建议保存工作后重启或退出。"
+app.github_repo: "打开 Silkbom GitHub 仓库"
 app.panic_startup: "启动失败"
 
 log.bbox_base: "bbox：PLACE_BOUND %{count}"

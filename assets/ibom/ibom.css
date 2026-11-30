@@ -589,7 +589,8 @@ canvas {
 }
 
 .bom th,
-.bom td {
+.bom td,
+.stats td {
   border: 1px solid var(--ui-border-strong);
   padding: var(--space-2);
   word-wrap: break-word;
@@ -1377,10 +1378,14 @@ td.quantity .ant-badge-count {
   padding-top: var(--space-2);
   border-top: 1px solid var(--ui-border-light);
 }
-.ant-color-picker-presets-toggle {
+/* 预设配色折叠头全局基样式：外层「预设配色」开关与内部四个分组头同款，
+ * 统一在这里定义一次，避免两处复制后一边改漏。透明 button，覆盖全局
+ * button 的居中 / --control-h-md / --ui-bg-button。 */
+.ant-color-picker-presets-toggle,
+.ant-color-picker-presets-group-header {
   display: flex;
   align-items: center;
-  justify-content: flex-start; /* 覆盖全局 button 居中 */
+  justify-content: flex-start;
   gap: 2px;
   width: 100%;
   height: 22px;                /* Ant fontHeightSM，覆盖 --control-h-md */
@@ -1395,24 +1400,30 @@ td.quantity .ant-badge-count {
   text-align: left;
   cursor: pointer;
 }
-.ant-color-picker-presets-toggle .ant-select-arrow {
+.ant-color-picker-presets-toggle .ant-select-arrow,
+.ant-color-picker-presets-group-header .ant-select-arrow {
   flex: none;
   position: static;
   transform: none;
   color: var(--ui-text-dim);
   transition: transform var(--motion-fast);
 }
-.ant-color-picker-presets-toggle[aria-expanded="true"] .ant-select-arrow {
+.ant-color-picker-presets-toggle[aria-expanded="true"] .ant-select-arrow,
+.ant-color-picker-presets-group-header[aria-expanded="true"] .ant-select-arrow {
   transform: rotate(90deg);
 }
-.ant-color-picker-presets-toggle:focus-visible {
+.ant-color-picker-presets-toggle:focus-visible,
+.ant-color-picker-presets-group-header:focus-visible {
   outline: var(--ui-focus-outline);
   outline-offset: 1px;
 }
-/* 任何交互态都不染色：和下方分组头完全同款，避免浮出一块深/浅背景。 */
+/* 任何交互态都不染色：避免浮出一块深/浅背景。 */
 .ant-color-picker-presets-toggle:hover,
 .ant-color-picker-presets-toggle:active,
-.ant-color-picker-presets-toggle:focus {
+.ant-color-picker-presets-toggle:focus,
+.ant-color-picker-presets-group-header:hover,
+.ant-color-picker-presets-group-header:active,
+.ant-color-picker-presets-group-header:focus {
   background: transparent;
   box-shadow: none;
 }
@@ -1435,46 +1446,7 @@ td.quantity .ant-badge-count {
   border-radius: 3px;
 }
 .ant-color-picker-presets-group + .ant-color-picker-presets-group { margin-top: 4px; }
-/* 分组头与外层「预设配色」用同一套透明折叠头：button 但无背景/边框，
- * 覆盖全局 button 的 --control-h-md / 居中 / --ui-bg-button。 */
-.ant-color-picker-presets-group-header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 2px;
-  width: 100%;
-  height: 22px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text);
-  font-size: 12px;
-  font-family: var(--font-ui);
-  line-height: 22px;
-  text-align: left;
-  cursor: pointer;
-}
-.ant-color-picker-presets-group-header:hover,
-.ant-color-picker-presets-group-header:active,
-.ant-color-picker-presets-group-header:focus {
-  background: transparent;
-  box-shadow: none;
-}
-.ant-color-picker-presets-group-header:focus-visible {
-  outline: var(--ui-focus-outline);
-  outline-offset: 1px;
-}
-.ant-color-picker-presets-group-header .ant-select-arrow {
-  flex: none;
-  position: static;
-  transform: none;
-  color: var(--ui-text-dim);
-  transition: transform var(--motion-fast);
-}
-.ant-color-picker-presets-group-header[aria-expanded="true"] .ant-select-arrow {
-  transform: rotate(90deg);
-}
+/* 分组头的折叠头视觉已并入上方共享基样式；这里只保留展开内容容器。 */
 .ant-color-picker-presets-group-body { display: none; padding: 6px 0; }
 .ant-color-picker-presets-group.open > .ant-color-picker-presets-group-body { display: block; }
 /* `.dark button` (0,1,1) 比单个类选择器更强，深色下会把透明头刷成 #141414；
@@ -1965,13 +1937,7 @@ mark.highlight {
   min-width: 450px;
 }
 
-.stats td {
-  border: 1px solid var(--ui-border-strong);
-  padding: var(--space-2);
-  word-wrap: break-word;
-  text-align: center;
-  position: relative;
-}
+/* .stats td 的单元格基样式已并入 .bom th/.bom td/.stats td 全局选择器。 */
 
 #checkbox-stats div {
   position: absolute;
@@ -2465,6 +2431,13 @@ mark.highlight {
 .about-badge-self {
   color: var(--ui-accent);
   border-color: color-mix(in srgb, var(--ui-accent) 35%, transparent);
+}
+.about-self-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+.about-self-link:hover {
+  text-decoration: underline;
 }
 
 a {
@@ -3106,6 +3079,31 @@ a {
 /* 禁用色块仍接收 hover 以显示 title：点击/右键由 aria-disabled 守卫，
  * 不会误触开关；这样父层禁用与颜色覆盖禁用/行级禁用的 tooltip 行为一致。 */
 
+/* Ant 表单控件原生 input 全局基样式：视觉交给相邻 span 绘制，原生 input
+ * 只保留命中区与键盘可达。Switch / Radio / Checkbox 共用这一层隐藏方式，
+ * 各自的 inset / 尺寸 / z-index 差异留在组件类里。 */
+.ant-switch input,
+.ant-radio input,
+.ant-checkbox-wrapper input {
+  position: absolute;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* Ant 选择控件盒子全局基样式：Radio / Checkbox 共用 16px 尺寸、边框、
+ * 底色与过渡；圆角差异（圆形 vs 小圆角）由各自组件类单独覆盖。 */
+.ant-radio .ant-radio-inner,
+.ant-checkbox {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-menubtn);
+  transition: all var(--motion-mid);
+}
+
 /* ---- Ant Switch：开关（small 尺寸） ------------------------------------- */
 .ant-switch {
   position: relative;
@@ -3120,11 +3118,7 @@ a {
   vertical-align: middle;
 }
 .ant-switch input {
-  position: absolute;
   inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
   width: 100%;
   height: 100%;
   z-index: 2;
@@ -3279,23 +3273,12 @@ a {
   cursor: pointer;
 }
 .ant-radio input {
-  position: absolute;
   inset: 0;
-  opacity: 0;
-  margin: 0;
-  cursor: pointer;
   width: 100%;
   height: 100%;
 }
 .ant-radio .ant-radio-inner {
-  position: relative;
-  flex: none;
-  width: 16px;
-  height: 16px;
   border-radius: 50%;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-menubtn);
-  transition: all var(--motion-mid);
 }
 .ant-radio .ant-radio-inner::after {
   content: "";
@@ -3527,20 +3510,8 @@ a {
   cursor: pointer;
   user-select: none;
 }
-.ant-checkbox-wrapper input {
-  position: absolute;
-  opacity: 0;
-  margin: 0;
-}
 .ant-checkbox {
-  position: relative;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
-  background: var(--ui-bg-menubtn);
-  transition: all var(--motion-mid);
 }
 /* Ant Checkbox hover：未选边框转 colorPrimary，已选底色转 colorPrimaryHover。 */
 .ant-checkbox-wrapper:hover .ant-checkbox {
