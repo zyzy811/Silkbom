@@ -7,7 +7,7 @@
 三入口：「首页 → HTML 参数 → 设置」。
 
 - **首页**：转换卡（`.brd` 队列 + 居中 160px 动作槽）、转换选项、日志。入列时 `probe::inspect` 只读 1 KiB 头部，队列行显示文件名/类型/版本/单位（未知显示「未知」）、状态徽标和进度；成功态可打开 HTML/目录，运行中禁止移除。空闲只有「开始转换」，运行改为「停止转换」，互斥态不渲染禁用按钮。
-- **HTML 参数**：外观与图层 / 布局与旋转 / 交互与字段三组，单列写入 `HtmlConfig`。13 项；板旋转 -180°~180°、5° 步进，存储键 `board_rotation_degrees`；`kicad_text_formatting`/`custom_metadata`/`source_sha16`/`ibom_version` 不暴露。
+- **HTML 参数**：外观与图层（21）/ 布局与旋转（7）/ 交互与字段（8）三组，单列写入 `HtmlConfig`，共 36 项；板旋转 -180°~180°、5° 步进，存储键 `board_rotation_degrees`。主题与语言均为三态 Segmented：主题 `auto`/`light`/`dark`（`auto` 跟随系统亮暗），语言 `auto`/`zh-CN`/`en`（`auto` 跟随浏览器语言）。`kicad_text_formatting`/`source_sha16`/`ibom_version` 不暴露。
 - **设置**：主题、语言、主题色、配置目录、关于，固定在左导航底部。
 
 原则：主线优先（首页仅「开始转换」实心）、渐进披露、状态可见（徽标 + 行内进度 + 底栏统计）。少于 8 页用平面结构，工作流命令放内容画布。

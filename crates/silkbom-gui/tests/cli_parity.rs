@@ -28,7 +28,7 @@ fn gui_output_matches_cli_with_nondefault_html_config() {
     assert!(input.exists(), "sample missing: {}", input.display());
 
     let config = HtmlConfig {
-        dark_mode: true,
+        theme: "dark".into(),
         show_pads: false,
         layer_view: "F".to_owned(),
         fields: vec!["Value".to_owned()],

@@ -222,6 +222,109 @@ impl LayerView {
     }
 }
 
+/// 生成 HTML 的主题三态；文案 → `config.theme`。
+/// 与 GUI 自身的 `ThemeChoice` 完全独立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HtmlTheme {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+impl HtmlTheme {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Light, Self::Dark];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Auto => "settings.html_theme.auto",
+            Self::Light => "settings.html_theme.light",
+            Self::Dark => "settings.html_theme.dark",
+        }
+    }
+
+    pub fn label(self) -> String {
+        tr(self.label_key())
+    }
+
+    pub fn as_config(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+/// 生成 HTML 的界面语言；文案 → `config.language`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HtmlLanguage {
+    #[default]
+    Auto,
+    ZhCn,
+    En,
+}
+
+impl HtmlLanguage {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::ZhCn, Self::En];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Auto => "settings.html_language.auto",
+            Self::ZhCn => "settings.html_language.zh_cn",
+            Self::En => "settings.html_language.en",
+        }
+    }
+
+    pub fn label(self) -> String {
+        tr(self.label_key())
+    }
+
+    pub fn as_config(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::ZhCn => "zh-CN",
+            Self::En => "en",
+        }
+    }
+}
+
+/// BOM 行的分组方式；文案 → `config.bom_mode`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BomMode {
+    #[default]
+    Ungrouped,
+    Grouped,
+    Netlist,
+}
+
+impl BomMode {
+    pub const ALL: [Self; 3] = [Self::Ungrouped, Self::Grouped, Self::Netlist];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Ungrouped => "settings.bom_mode.ungrouped",
+            Self::Grouped => "settings.bom_mode.grouped",
+            Self::Netlist => "settings.bom_mode.netlist",
+        }
+    }
+
+    pub fn label(self) -> String {
+        tr(self.label_key())
+    }
+
+    pub fn as_config(self) -> &'static str {
+        match self {
+            Self::Ungrouped => "ungrouped",
+            Self::Grouped => "grouped",
+            Self::Netlist => "netlist",
+        }
+    }
+}
+
 /// 可持久化设置集合。默认值对齐 CLI 默认行为。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -235,20 +338,45 @@ pub struct Settings {
     pub template_dir: Option<PathBuf>,
     pub output_dir: Option<PathBuf>,
     pub max_workers: usize,
-    // 以下字段对应暴露给 GUI 的 HtmlConfig 子集。
-    pub dark_mode: bool,
+    // 以下字段对应暴露给 GUI 的 HtmlConfig 子集（36 项）。
+    pub html_theme: HtmlTheme,
+    pub html_language: HtmlLanguage,
     pub show_pads: bool,
     pub show_fabrication: bool,
+    pub fabrication_text_visible: bool,
+    pub fabrication_edge_visible: bool,
+    pub fabrication_graphics_visible: bool,
     pub show_silkscreen: bool,
+    pub silk_text_visible: bool,
+    pub silk_graphics_visible: bool,
+    pub references_visible: bool,
+    pub values_visible: bool,
+    pub pad_numbers_visible: bool,
+    pub text_stroke: bool,
+    /// 百分比整数存储，避免 f64 破坏 `Eq`；写 HTML 时 /100.0。
+    pub label_ratio_ref_pct: i32,
+    pub label_ratio_value_pct: i32,
+    pub label_ratio_pad_pct: i32,
+    pub tracks_visible: bool,
+    pub zones_visible: bool,
+    pub dnp_outline: bool,
     pub highlight_pin1: Pin1Highlight,
     pub redraw_on_drag: bool,
+    pub highlight_row_on_click: bool,
+    pub auto_locate_on_row_click: bool,
     /// 用户可见的角度（度），按 5° 步进；写 HTML 时换算成档位。
     pub board_rotation: i32,
     pub offset_back_rotation: bool,
-    pub checkboxes: Vec<String>,
-    pub mark_when_checked: String,
     pub bom_view: BomView,
     pub layer_view: LayerView,
+    pub bom_mode: BomMode,
+    /// 百分比整数存储，避免 f64 破坏 `Eq`；写 HTML 时 /100.0。
+    pub bom_split_ratio_pct: i32,
+    pub canvas_split_ratio_pct: i32,
+    pub group_selects_filtered: bool,
+    pub exact_ref_mode: bool,
+    pub checkboxes: Vec<String>,
+    pub mark_when_checked: String,
     pub fields: Vec<String>,
 }
 
@@ -262,18 +390,41 @@ impl Default for Settings {
             template_dir: None,
             output_dir: None,
             max_workers: 1,
-            dark_mode: false,
+            html_theme: HtmlTheme::Auto,
+            html_language: HtmlLanguage::Auto,
             show_pads: true,
             show_fabrication: false,
+            fabrication_text_visible: false,
+            fabrication_edge_visible: true,
+            fabrication_graphics_visible: true,
             show_silkscreen: true,
+            silk_text_visible: true,
+            silk_graphics_visible: true,
+            references_visible: true,
+            values_visible: false,
+            pad_numbers_visible: true,
+            text_stroke: false,
+            label_ratio_ref_pct: 40,
+            label_ratio_value_pct: 40,
+            label_ratio_pad_pct: 40,
+            tracks_visible: true,
+            zones_visible: true,
+            dnp_outline: false,
             highlight_pin1: Pin1Highlight::None,
             redraw_on_drag: true,
+            highlight_row_on_click: true,
+            auto_locate_on_row_click: true,
             board_rotation: 0,
             offset_back_rotation: false,
-            checkboxes: vec!["已焊接".to_owned(), "空贴".to_owned()],
-            mark_when_checked: "已焊接".to_owned(),
             bom_view: BomView::LeftRight,
             layer_view: LayerView::Both,
+            bom_mode: BomMode::Ungrouped,
+            bom_split_ratio_pct: 50,
+            canvas_split_ratio_pct: 50,
+            group_selects_filtered: false,
+            exact_ref_mode: false,
+            checkboxes: vec!["已焊接".to_owned(), "空贴".to_owned()],
+            mark_when_checked: "已焊接".to_owned(),
             fields: vec!["Value".to_owned(), "Footprint".to_owned()],
         }
     }
@@ -340,18 +491,72 @@ impl Settings {
             max_workers: eframe::get_value(storage, GuiField::MaxWorkers.key())
                 .filter(|n| (1..=2).contains(n))
                 .unwrap_or(defaults.max_workers),
-            dark_mode: eframe::get_value(storage, GuiField::HtmlDarkMode.key())
-                .unwrap_or(defaults.dark_mode),
+            html_theme: eframe::get_value(storage, GuiField::HtmlTheme.key())
+                .unwrap_or(defaults.html_theme),
+            html_language: eframe::get_value(storage, GuiField::HtmlLanguage.key())
+                .unwrap_or(defaults.html_language),
             show_pads: eframe::get_value(storage, GuiField::HtmlShowPads.key())
                 .unwrap_or(defaults.show_pads),
             show_fabrication: eframe::get_value(storage, GuiField::HtmlShowFabrication.key())
                 .unwrap_or(defaults.show_fabrication),
+            fabrication_text_visible: eframe::get_value(
+                storage,
+                GuiField::HtmlFabricationTextVisible.key(),
+            )
+            .unwrap_or(defaults.fabrication_text_visible),
+            fabrication_edge_visible: eframe::get_value(
+                storage,
+                GuiField::HtmlFabricationEdgeVisible.key(),
+            )
+            .unwrap_or(defaults.fabrication_edge_visible),
+            fabrication_graphics_visible: eframe::get_value(
+                storage,
+                GuiField::HtmlFabricationGraphicsVisible.key(),
+            )
+            .unwrap_or(defaults.fabrication_graphics_visible),
             show_silkscreen: eframe::get_value(storage, GuiField::HtmlShowSilkscreen.key())
                 .unwrap_or(defaults.show_silkscreen),
+            silk_text_visible: eframe::get_value(storage, GuiField::HtmlSilkTextVisible.key())
+                .unwrap_or(defaults.silk_text_visible),
+            silk_graphics_visible: eframe::get_value(
+                storage,
+                GuiField::HtmlSilkGraphicsVisible.key(),
+            )
+            .unwrap_or(defaults.silk_graphics_visible),
+            references_visible: eframe::get_value(storage, GuiField::HtmlReferencesVisible.key())
+                .unwrap_or(defaults.references_visible),
+            values_visible: eframe::get_value(storage, GuiField::HtmlValuesVisible.key())
+                .unwrap_or(defaults.values_visible),
+            pad_numbers_visible: eframe::get_value(storage, GuiField::HtmlPadNumbersVisible.key())
+                .unwrap_or(defaults.pad_numbers_visible),
+            text_stroke: eframe::get_value(storage, GuiField::HtmlTextStroke.key())
+                .unwrap_or(defaults.text_stroke),
+            label_ratio_ref_pct: eframe::get_value(storage, GuiField::HtmlLabelRatioRef.key())
+                .unwrap_or(defaults.label_ratio_ref_pct),
+            label_ratio_value_pct: eframe::get_value(storage, GuiField::HtmlLabelRatioValue.key())
+                .unwrap_or(defaults.label_ratio_value_pct),
+            label_ratio_pad_pct: eframe::get_value(storage, GuiField::HtmlLabelRatioPad.key())
+                .unwrap_or(defaults.label_ratio_pad_pct),
+            tracks_visible: eframe::get_value(storage, GuiField::HtmlTracksVisible.key())
+                .unwrap_or(defaults.tracks_visible),
+            zones_visible: eframe::get_value(storage, GuiField::HtmlZonesVisible.key())
+                .unwrap_or(defaults.zones_visible),
+            dnp_outline: eframe::get_value(storage, GuiField::HtmlDnpOutline.key())
+                .unwrap_or(defaults.dnp_outline),
             highlight_pin1: eframe::get_value(storage, GuiField::HtmlHighlightPin1.key())
                 .unwrap_or(defaults.highlight_pin1),
             redraw_on_drag: eframe::get_value(storage, GuiField::HtmlRedrawOnDrag.key())
                 .unwrap_or(defaults.redraw_on_drag),
+            highlight_row_on_click: eframe::get_value(
+                storage,
+                GuiField::HtmlHighlightRowOnClick.key(),
+            )
+            .unwrap_or(defaults.highlight_row_on_click),
+            auto_locate_on_row_click: eframe::get_value(
+                storage,
+                GuiField::HtmlAutoLocateOnRowClick.key(),
+            )
+            .unwrap_or(defaults.auto_locate_on_row_click),
             board_rotation: eframe::get_value(storage, GuiField::HtmlBoardRotation.key())
                 .unwrap_or(defaults.board_rotation),
             offset_back_rotation: eframe::get_value(
@@ -359,14 +564,30 @@ impl Settings {
                 GuiField::HtmlOffsetBackRotation.key(),
             )
             .unwrap_or(defaults.offset_back_rotation),
-            checkboxes: eframe::get_value(storage, GuiField::HtmlCheckboxes.key())
-                .unwrap_or_else(|| defaults.checkboxes.clone()),
-            mark_when_checked: eframe::get_value(storage, GuiField::HtmlMarkWhenChecked.key())
-                .unwrap_or_else(|| defaults.mark_when_checked.clone()),
             bom_view: eframe::get_value(storage, GuiField::HtmlBomView.key())
                 .unwrap_or(defaults.bom_view),
             layer_view: eframe::get_value(storage, GuiField::HtmlLayerView.key())
                 .unwrap_or(defaults.layer_view),
+            bom_mode: eframe::get_value(storage, GuiField::HtmlBomMode.key())
+                .unwrap_or(defaults.bom_mode),
+            bom_split_ratio_pct: eframe::get_value(storage, GuiField::HtmlBomSplitRatio.key())
+                .unwrap_or(defaults.bom_split_ratio_pct),
+            canvas_split_ratio_pct: eframe::get_value(
+                storage,
+                GuiField::HtmlCanvasSplitRatio.key(),
+            )
+            .unwrap_or(defaults.canvas_split_ratio_pct),
+            group_selects_filtered: eframe::get_value(
+                storage,
+                GuiField::HtmlGroupSelectsFiltered.key(),
+            )
+            .unwrap_or(defaults.group_selects_filtered),
+            exact_ref_mode: eframe::get_value(storage, GuiField::HtmlExactRefMode.key())
+                .unwrap_or(defaults.exact_ref_mode),
+            checkboxes: eframe::get_value(storage, GuiField::HtmlCheckboxes.key())
+                .unwrap_or_else(|| defaults.checkboxes.clone()),
+            mark_when_checked: eframe::get_value(storage, GuiField::HtmlMarkWhenChecked.key())
+                .unwrap_or_else(|| defaults.mark_when_checked.clone()),
             fields: eframe::get_value(storage, GuiField::HtmlFields.key())
                 .unwrap_or_else(|| defaults.fields.clone()),
         }
@@ -381,7 +602,8 @@ impl Settings {
         eframe::set_value(storage, GuiField::TemplateDir.key(), &self.template_dir);
         eframe::set_value(storage, GuiField::OutputDir.key(), &self.output_dir);
         eframe::set_value(storage, GuiField::MaxWorkers.key(), &self.max_workers);
-        eframe::set_value(storage, GuiField::HtmlDarkMode.key(), &self.dark_mode);
+        eframe::set_value(storage, GuiField::HtmlTheme.key(), &self.html_theme);
+        eframe::set_value(storage, GuiField::HtmlLanguage.key(), &self.html_language);
         eframe::set_value(storage, GuiField::HtmlShowPads.key(), &self.show_pads);
         eframe::set_value(
             storage,
@@ -390,9 +612,76 @@ impl Settings {
         );
         eframe::set_value(
             storage,
+            GuiField::HtmlFabricationTextVisible.key(),
+            &self.fabrication_text_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlFabricationEdgeVisible.key(),
+            &self.fabrication_edge_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlFabricationGraphicsVisible.key(),
+            &self.fabrication_graphics_visible,
+        );
+        eframe::set_value(
+            storage,
             GuiField::HtmlShowSilkscreen.key(),
             &self.show_silkscreen,
         );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlSilkTextVisible.key(),
+            &self.silk_text_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlSilkGraphicsVisible.key(),
+            &self.silk_graphics_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlReferencesVisible.key(),
+            &self.references_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlValuesVisible.key(),
+            &self.values_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlPadNumbersVisible.key(),
+            &self.pad_numbers_visible,
+        );
+        eframe::set_value(storage, GuiField::HtmlTextStroke.key(), &self.text_stroke);
+        eframe::set_value(
+            storage,
+            GuiField::HtmlLabelRatioRef.key(),
+            &self.label_ratio_ref_pct,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlLabelRatioValue.key(),
+            &self.label_ratio_value_pct,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlLabelRatioPad.key(),
+            &self.label_ratio_pad_pct,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlTracksVisible.key(),
+            &self.tracks_visible,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlZonesVisible.key(),
+            &self.zones_visible,
+        );
+        eframe::set_value(storage, GuiField::HtmlDnpOutline.key(), &self.dnp_outline);
         eframe::set_value(
             storage,
             GuiField::HtmlHighlightPin1.key(),
@@ -405,6 +694,16 @@ impl Settings {
         );
         eframe::set_value(
             storage,
+            GuiField::HtmlHighlightRowOnClick.key(),
+            &self.highlight_row_on_click,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlAutoLocateOnRowClick.key(),
+            &self.auto_locate_on_row_click,
+        );
+        eframe::set_value(
+            storage,
             GuiField::HtmlBoardRotation.key(),
             &self.board_rotation,
         );
@@ -413,14 +712,35 @@ impl Settings {
             GuiField::HtmlOffsetBackRotation.key(),
             &self.offset_back_rotation,
         );
+        eframe::set_value(storage, GuiField::HtmlBomView.key(), &self.bom_view);
+        eframe::set_value(storage, GuiField::HtmlLayerView.key(), &self.layer_view);
+        eframe::set_value(storage, GuiField::HtmlBomMode.key(), &self.bom_mode);
+        eframe::set_value(
+            storage,
+            GuiField::HtmlBomSplitRatio.key(),
+            &self.bom_split_ratio_pct,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlCanvasSplitRatio.key(),
+            &self.canvas_split_ratio_pct,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlGroupSelectsFiltered.key(),
+            &self.group_selects_filtered,
+        );
+        eframe::set_value(
+            storage,
+            GuiField::HtmlExactRefMode.key(),
+            &self.exact_ref_mode,
+        );
         eframe::set_value(storage, GuiField::HtmlCheckboxes.key(), &self.checkboxes);
         eframe::set_value(
             storage,
             GuiField::HtmlMarkWhenChecked.key(),
             &self.mark_when_checked,
         );
-        eframe::set_value(storage, GuiField::HtmlBomView.key(), &self.bom_view);
-        eframe::set_value(storage, GuiField::HtmlLayerView.key(), &self.layer_view);
         eframe::set_value(storage, GuiField::HtmlFields.key(), &self.fields);
     }
 
@@ -435,43 +755,120 @@ impl Settings {
             GuiField::TemplateDir => self.template_dir = defaults.template_dir,
             GuiField::OutputDir => self.output_dir = defaults.output_dir,
             GuiField::MaxWorkers => self.max_workers = defaults.max_workers,
-            GuiField::HtmlDarkMode => self.dark_mode = defaults.dark_mode,
+            GuiField::HtmlTheme => self.html_theme = defaults.html_theme,
+            GuiField::HtmlLanguage => self.html_language = defaults.html_language,
             GuiField::HtmlShowPads => self.show_pads = defaults.show_pads,
             GuiField::HtmlShowFabrication => {
                 self.show_fabrication = defaults.show_fabrication;
             }
+            GuiField::HtmlFabricationTextVisible => {
+                self.fabrication_text_visible = defaults.fabrication_text_visible;
+            }
+            GuiField::HtmlFabricationEdgeVisible => {
+                self.fabrication_edge_visible = defaults.fabrication_edge_visible;
+            }
+            GuiField::HtmlFabricationGraphicsVisible => {
+                self.fabrication_graphics_visible = defaults.fabrication_graphics_visible;
+            }
             GuiField::HtmlShowSilkscreen => self.show_silkscreen = defaults.show_silkscreen,
+            GuiField::HtmlSilkTextVisible => {
+                self.silk_text_visible = defaults.silk_text_visible;
+            }
+            GuiField::HtmlSilkGraphicsVisible => {
+                self.silk_graphics_visible = defaults.silk_graphics_visible;
+            }
+            GuiField::HtmlReferencesVisible => {
+                self.references_visible = defaults.references_visible;
+            }
+            GuiField::HtmlValuesVisible => self.values_visible = defaults.values_visible,
+            GuiField::HtmlPadNumbersVisible => {
+                self.pad_numbers_visible = defaults.pad_numbers_visible;
+            }
+            GuiField::HtmlTextStroke => self.text_stroke = defaults.text_stroke,
+            GuiField::HtmlLabelRatioRef => {
+                self.label_ratio_ref_pct = defaults.label_ratio_ref_pct;
+            }
+            GuiField::HtmlLabelRatioValue => {
+                self.label_ratio_value_pct = defaults.label_ratio_value_pct;
+            }
+            GuiField::HtmlLabelRatioPad => {
+                self.label_ratio_pad_pct = defaults.label_ratio_pad_pct;
+            }
+            GuiField::HtmlTracksVisible => self.tracks_visible = defaults.tracks_visible,
+            GuiField::HtmlZonesVisible => self.zones_visible = defaults.zones_visible,
+            GuiField::HtmlDnpOutline => self.dnp_outline = defaults.dnp_outline,
             GuiField::HtmlHighlightPin1 => self.highlight_pin1 = defaults.highlight_pin1,
             GuiField::HtmlRedrawOnDrag => self.redraw_on_drag = defaults.redraw_on_drag,
+            GuiField::HtmlHighlightRowOnClick => {
+                self.highlight_row_on_click = defaults.highlight_row_on_click;
+            }
+            GuiField::HtmlAutoLocateOnRowClick => {
+                self.auto_locate_on_row_click = defaults.auto_locate_on_row_click;
+            }
             GuiField::HtmlBoardRotation => self.board_rotation = defaults.board_rotation,
             GuiField::HtmlOffsetBackRotation => {
                 self.offset_back_rotation = defaults.offset_back_rotation;
             }
+            GuiField::HtmlBomView => self.bom_view = defaults.bom_view,
+            GuiField::HtmlLayerView => self.layer_view = defaults.layer_view,
+            GuiField::HtmlBomMode => self.bom_mode = defaults.bom_mode,
+            GuiField::HtmlBomSplitRatio => {
+                self.bom_split_ratio_pct = defaults.bom_split_ratio_pct;
+            }
+            GuiField::HtmlCanvasSplitRatio => {
+                self.canvas_split_ratio_pct = defaults.canvas_split_ratio_pct;
+            }
+            GuiField::HtmlGroupSelectsFiltered => {
+                self.group_selects_filtered = defaults.group_selects_filtered;
+            }
+            GuiField::HtmlExactRefMode => self.exact_ref_mode = defaults.exact_ref_mode,
             GuiField::HtmlCheckboxes => self.checkboxes = defaults.checkboxes,
             GuiField::HtmlMarkWhenChecked => {
                 self.mark_when_checked = defaults.mark_when_checked;
             }
-            GuiField::HtmlBomView => self.bom_view = defaults.bom_view,
-            GuiField::HtmlLayerView => self.layer_view = defaults.layer_view,
             GuiField::HtmlFields => self.fields = defaults.fields,
         }
     }
 
     /// 纯函数：把用户可见的枚举/列表翻译成 `HtmlConfig`。
-    /// 不暴露的四个字段取 CLI 默认值，主题（`ThemeChoice`）不参与。
+    /// 只映射 36 个暴露字段；`kicad_text_formatting`/`source_sha16`/`ibom_version`
+    /// 取 CLI 默认值，GUI 主题（`ThemeChoice`）不参与。
     pub fn html_config(&self) -> HtmlConfig {
         HtmlConfig {
-            dark_mode: self.dark_mode,
+            theme: self.html_theme.as_config().to_owned(),
+            language: self.html_language.as_config().to_owned(),
             show_pads: self.show_pads,
             show_fabrication: self.show_fabrication,
+            fabrication_text_visible: self.fabrication_text_visible,
+            fabrication_edge_visible: self.fabrication_edge_visible,
+            fabrication_graphics_visible: self.fabrication_graphics_visible,
             show_silkscreen: self.show_silkscreen,
+            silk_text_visible: self.silk_text_visible,
+            silk_graphics_visible: self.silk_graphics_visible,
+            references_visible: self.references_visible,
+            values_visible: self.values_visible,
+            pad_numbers_visible: self.pad_numbers_visible,
+            text_stroke: self.text_stroke,
+            label_ratio_ref: self.label_ratio_ref_pct as f64 / 100.0,
+            label_ratio_value: self.label_ratio_value_pct as f64 / 100.0,
+            label_ratio_pad: self.label_ratio_pad_pct as f64 / 100.0,
+            tracks_visible: self.tracks_visible,
+            zones_visible: self.zones_visible,
+            dnp_outline: self.dnp_outline,
             highlight_pin1: self.highlight_pin1.as_config().to_owned(),
             redraw_on_drag: self.redraw_on_drag,
+            highlight_row_on_click: self.highlight_row_on_click,
+            auto_locate_on_row_click: self.auto_locate_on_row_click,
             board_rotation: self.board_rotation / BOARD_ROTATION_STEP_DEG,
-            checkboxes: format_list(&self.checkboxes),
+            offset_back_rotation: self.offset_back_rotation,
             bom_view: self.bom_view.as_config().to_owned(),
             layer_view: self.layer_view.as_config().to_owned(),
-            offset_back_rotation: self.offset_back_rotation,
+            bom_mode: self.bom_mode.as_config().to_owned(),
+            bom_split_ratio: self.bom_split_ratio_pct as f64 / 100.0,
+            canvas_split_ratio: self.canvas_split_ratio_pct as f64 / 100.0,
+            group_selects_filtered: self.group_selects_filtered,
+            exact_ref_mode: self.exact_ref_mode,
+            checkboxes: format_list(&self.checkboxes),
             mark_when_checked: self.mark_when_checked.clone(),
             fields: self.fields.clone(),
             ..HtmlConfig::default()
@@ -530,11 +927,26 @@ impl HtmlSection {
         match self {
             Self::Appearance => matches!(
                 field,
-                GuiField::HtmlDarkMode
+                GuiField::HtmlTheme
+                    | GuiField::HtmlLanguage
                     | GuiField::HtmlShowPads
                     | GuiField::HtmlShowFabrication
+                    | GuiField::HtmlFabricationTextVisible
+                    | GuiField::HtmlFabricationEdgeVisible
+                    | GuiField::HtmlFabricationGraphicsVisible
                     | GuiField::HtmlShowSilkscreen
-                    | GuiField::HtmlHighlightPin1
+                    | GuiField::HtmlSilkTextVisible
+                    | GuiField::HtmlSilkGraphicsVisible
+                    | GuiField::HtmlReferencesVisible
+                    | GuiField::HtmlValuesVisible
+                    | GuiField::HtmlPadNumbersVisible
+                    | GuiField::HtmlTextStroke
+                    | GuiField::HtmlLabelRatioRef
+                    | GuiField::HtmlLabelRatioValue
+                    | GuiField::HtmlLabelRatioPad
+                    | GuiField::HtmlTracksVisible
+                    | GuiField::HtmlZonesVisible
+                    | GuiField::HtmlDnpOutline
             ),
             Self::Layout => matches!(
                 field,
@@ -542,10 +954,18 @@ impl HtmlSection {
                     | GuiField::HtmlOffsetBackRotation
                     | GuiField::HtmlBomView
                     | GuiField::HtmlLayerView
+                    | GuiField::HtmlBomMode
+                    | GuiField::HtmlBomSplitRatio
+                    | GuiField::HtmlCanvasSplitRatio
             ),
             Self::Interaction => matches!(
                 field,
-                GuiField::HtmlRedrawOnDrag
+                GuiField::HtmlHighlightPin1
+                    | GuiField::HtmlRedrawOnDrag
+                    | GuiField::HtmlHighlightRowOnClick
+                    | GuiField::HtmlAutoLocateOnRowClick
+                    | GuiField::HtmlGroupSelectsFiltered
+                    | GuiField::HtmlExactRefMode
                     | GuiField::HtmlCheckboxes
                     | GuiField::HtmlMarkWhenChecked
                     | GuiField::HtmlFields
@@ -564,23 +984,46 @@ pub enum GuiField {
     TemplateDir,
     OutputDir,
     MaxWorkers,
-    HtmlDarkMode,
+    HtmlTheme,
+    HtmlLanguage,
     HtmlShowPads,
     HtmlShowFabrication,
+    HtmlFabricationTextVisible,
+    HtmlFabricationEdgeVisible,
+    HtmlFabricationGraphicsVisible,
     HtmlShowSilkscreen,
+    HtmlSilkTextVisible,
+    HtmlSilkGraphicsVisible,
+    HtmlReferencesVisible,
+    HtmlValuesVisible,
+    HtmlPadNumbersVisible,
+    HtmlTextStroke,
+    HtmlLabelRatioRef,
+    HtmlLabelRatioValue,
+    HtmlLabelRatioPad,
+    HtmlTracksVisible,
+    HtmlZonesVisible,
+    HtmlDnpOutline,
     HtmlHighlightPin1,
     HtmlRedrawOnDrag,
+    HtmlHighlightRowOnClick,
+    HtmlAutoLocateOnRowClick,
     HtmlBoardRotation,
     HtmlOffsetBackRotation,
-    HtmlCheckboxes,
-    HtmlMarkWhenChecked,
     HtmlBomView,
     HtmlLayerView,
+    HtmlBomMode,
+    HtmlBomSplitRatio,
+    HtmlCanvasSplitRatio,
+    HtmlGroupSelectsFiltered,
+    HtmlExactRefMode,
+    HtmlCheckboxes,
+    HtmlMarkWhenChecked,
     HtmlFields,
 }
 
 impl GuiField {
-    pub const ALL: [GuiField; 20] = [
+    pub const ALL: [GuiField; 43] = [
         Self::Theme,
         Self::Locale,
         Self::Accent,
@@ -588,18 +1031,41 @@ impl GuiField {
         Self::TemplateDir,
         Self::OutputDir,
         Self::MaxWorkers,
-        Self::HtmlDarkMode,
+        Self::HtmlTheme,
+        Self::HtmlLanguage,
         Self::HtmlShowPads,
         Self::HtmlShowFabrication,
+        Self::HtmlFabricationTextVisible,
+        Self::HtmlFabricationEdgeVisible,
+        Self::HtmlFabricationGraphicsVisible,
         Self::HtmlShowSilkscreen,
+        Self::HtmlSilkTextVisible,
+        Self::HtmlSilkGraphicsVisible,
+        Self::HtmlReferencesVisible,
+        Self::HtmlValuesVisible,
+        Self::HtmlPadNumbersVisible,
+        Self::HtmlTextStroke,
+        Self::HtmlLabelRatioRef,
+        Self::HtmlLabelRatioValue,
+        Self::HtmlLabelRatioPad,
+        Self::HtmlTracksVisible,
+        Self::HtmlZonesVisible,
+        Self::HtmlDnpOutline,
         Self::HtmlHighlightPin1,
         Self::HtmlRedrawOnDrag,
+        Self::HtmlHighlightRowOnClick,
+        Self::HtmlAutoLocateOnRowClick,
         Self::HtmlBoardRotation,
         Self::HtmlOffsetBackRotation,
-        Self::HtmlCheckboxes,
-        Self::HtmlMarkWhenChecked,
         Self::HtmlBomView,
         Self::HtmlLayerView,
+        Self::HtmlBomMode,
+        Self::HtmlBomSplitRatio,
+        Self::HtmlCanvasSplitRatio,
+        Self::HtmlGroupSelectsFiltered,
+        Self::HtmlExactRefMode,
+        Self::HtmlCheckboxes,
+        Self::HtmlMarkWhenChecked,
         Self::HtmlFields,
     ];
 
@@ -610,18 +1076,41 @@ impl GuiField {
             Self::Unit | Self::TemplateDir | Self::OutputDir | Self::MaxWorkers => {
                 SettingsGroup::Conversion
             }
-            Self::HtmlDarkMode
+            Self::HtmlTheme
+            | Self::HtmlLanguage
             | Self::HtmlShowPads
             | Self::HtmlShowFabrication
+            | Self::HtmlFabricationTextVisible
+            | Self::HtmlFabricationEdgeVisible
+            | Self::HtmlFabricationGraphicsVisible
             | Self::HtmlShowSilkscreen
+            | Self::HtmlSilkTextVisible
+            | Self::HtmlSilkGraphicsVisible
+            | Self::HtmlReferencesVisible
+            | Self::HtmlValuesVisible
+            | Self::HtmlPadNumbersVisible
+            | Self::HtmlTextStroke
+            | Self::HtmlLabelRatioRef
+            | Self::HtmlLabelRatioValue
+            | Self::HtmlLabelRatioPad
+            | Self::HtmlTracksVisible
+            | Self::HtmlZonesVisible
+            | Self::HtmlDnpOutline
             | Self::HtmlHighlightPin1
             | Self::HtmlRedrawOnDrag
+            | Self::HtmlHighlightRowOnClick
+            | Self::HtmlAutoLocateOnRowClick
             | Self::HtmlBoardRotation
             | Self::HtmlOffsetBackRotation
-            | Self::HtmlCheckboxes
-            | Self::HtmlMarkWhenChecked
             | Self::HtmlBomView
             | Self::HtmlLayerView
+            | Self::HtmlBomMode
+            | Self::HtmlBomSplitRatio
+            | Self::HtmlCanvasSplitRatio
+            | Self::HtmlGroupSelectsFiltered
+            | Self::HtmlExactRefMode
+            | Self::HtmlCheckboxes
+            | Self::HtmlMarkWhenChecked
             | Self::HtmlFields => SettingsGroup::Html,
         }
     }
@@ -636,18 +1125,41 @@ impl GuiField {
             Self::TemplateDir => "silkbom.gui.template_dir",
             Self::OutputDir => "silkbom.gui.output_dir",
             Self::MaxWorkers => "silkbom.gui.max_workers",
-            Self::HtmlDarkMode => "silkbom.gui.html.dark_mode",
+            Self::HtmlTheme => "silkbom.gui.html.theme",
+            Self::HtmlLanguage => "silkbom.gui.html.language",
             Self::HtmlShowPads => "silkbom.gui.html.show_pads",
             Self::HtmlShowFabrication => "silkbom.gui.html.show_fabrication",
+            Self::HtmlFabricationTextVisible => "silkbom.gui.html.fabrication_text_visible",
+            Self::HtmlFabricationEdgeVisible => "silkbom.gui.html.fabrication_edge_visible",
+            Self::HtmlFabricationGraphicsVisible => "silkbom.gui.html.fabrication_graphics_visible",
             Self::HtmlShowSilkscreen => "silkbom.gui.html.show_silkscreen",
+            Self::HtmlSilkTextVisible => "silkbom.gui.html.silk_text_visible",
+            Self::HtmlSilkGraphicsVisible => "silkbom.gui.html.silk_graphics_visible",
+            Self::HtmlReferencesVisible => "silkbom.gui.html.references_visible",
+            Self::HtmlValuesVisible => "silkbom.gui.html.values_visible",
+            Self::HtmlPadNumbersVisible => "silkbom.gui.html.pad_numbers_visible",
+            Self::HtmlTextStroke => "silkbom.gui.html.text_stroke",
+            Self::HtmlLabelRatioRef => "silkbom.gui.html.label_ratio_ref_pct",
+            Self::HtmlLabelRatioValue => "silkbom.gui.html.label_ratio_value_pct",
+            Self::HtmlLabelRatioPad => "silkbom.gui.html.label_ratio_pad_pct",
+            Self::HtmlTracksVisible => "silkbom.gui.html.tracks_visible",
+            Self::HtmlZonesVisible => "silkbom.gui.html.zones_visible",
+            Self::HtmlDnpOutline => "silkbom.gui.html.dnp_outline",
             Self::HtmlHighlightPin1 => "silkbom.gui.html.highlight_pin1",
             Self::HtmlRedrawOnDrag => "silkbom.gui.html.redraw_on_drag",
+            Self::HtmlHighlightRowOnClick => "silkbom.gui.html.highlight_row_on_click",
+            Self::HtmlAutoLocateOnRowClick => "silkbom.gui.html.auto_locate_on_row_click",
             Self::HtmlBoardRotation => "silkbom.gui.html.board_rotation_degrees",
             Self::HtmlOffsetBackRotation => "silkbom.gui.html.offset_back_rotation",
-            Self::HtmlCheckboxes => "silkbom.gui.html.checkboxes",
-            Self::HtmlMarkWhenChecked => "silkbom.gui.html.mark_when_checked",
             Self::HtmlBomView => "silkbom.gui.html.bom_view",
             Self::HtmlLayerView => "silkbom.gui.html.layer_view",
+            Self::HtmlBomMode => "silkbom.gui.html.bom_mode",
+            Self::HtmlBomSplitRatio => "silkbom.gui.html.bom_split_ratio_pct",
+            Self::HtmlCanvasSplitRatio => "silkbom.gui.html.canvas_split_ratio_pct",
+            Self::HtmlGroupSelectsFiltered => "silkbom.gui.html.group_selects_filtered",
+            Self::HtmlExactRefMode => "silkbom.gui.html.exact_ref_mode",
+            Self::HtmlCheckboxes => "silkbom.gui.html.checkboxes",
+            Self::HtmlMarkWhenChecked => "silkbom.gui.html.mark_when_checked",
             Self::HtmlFields => "silkbom.gui.html.fields",
         }
     }
@@ -662,18 +1174,43 @@ impl GuiField {
             Self::TemplateDir => "settings.field.template_dir",
             Self::OutputDir => "settings.field.output_dir",
             Self::MaxWorkers => "settings.field.max_workers",
-            Self::HtmlDarkMode => "settings.field.html_dark_mode",
+            Self::HtmlTheme => "settings.field.html_theme",
+            Self::HtmlLanguage => "settings.field.html_language",
             Self::HtmlShowPads => "settings.field.html_show_pads",
             Self::HtmlShowFabrication => "settings.field.html_show_fabrication",
+            Self::HtmlFabricationTextVisible => "settings.field.html_fabrication_text_visible",
+            Self::HtmlFabricationEdgeVisible => "settings.field.html_fabrication_edge_visible",
+            Self::HtmlFabricationGraphicsVisible => {
+                "settings.field.html_fabrication_graphics_visible"
+            }
             Self::HtmlShowSilkscreen => "settings.field.html_show_silkscreen",
+            Self::HtmlSilkTextVisible => "settings.field.html_silk_text_visible",
+            Self::HtmlSilkGraphicsVisible => "settings.field.html_silk_graphics_visible",
+            Self::HtmlReferencesVisible => "settings.field.html_references_visible",
+            Self::HtmlValuesVisible => "settings.field.html_values_visible",
+            Self::HtmlPadNumbersVisible => "settings.field.html_pad_numbers_visible",
+            Self::HtmlTextStroke => "settings.field.html_text_stroke",
+            Self::HtmlLabelRatioRef => "settings.field.html_label_ratio_ref",
+            Self::HtmlLabelRatioValue => "settings.field.html_label_ratio_value",
+            Self::HtmlLabelRatioPad => "settings.field.html_label_ratio_pad",
+            Self::HtmlTracksVisible => "settings.field.html_tracks_visible",
+            Self::HtmlZonesVisible => "settings.field.html_zones_visible",
+            Self::HtmlDnpOutline => "settings.field.html_dnp_outline",
             Self::HtmlHighlightPin1 => "settings.field.html_highlight_pin1",
             Self::HtmlRedrawOnDrag => "settings.field.html_redraw_on_drag",
+            Self::HtmlHighlightRowOnClick => "settings.field.html_highlight_row_on_click",
+            Self::HtmlAutoLocateOnRowClick => "settings.field.html_auto_locate_on_row_click",
             Self::HtmlBoardRotation => "settings.field.html_board_rotation",
             Self::HtmlOffsetBackRotation => "settings.field.html_offset_back_rotation",
-            Self::HtmlCheckboxes => "settings.field.html_checkboxes",
-            Self::HtmlMarkWhenChecked => "settings.field.html_mark_when_checked",
             Self::HtmlBomView => "settings.field.html_bom_view",
             Self::HtmlLayerView => "settings.field.html_layer_view",
+            Self::HtmlBomMode => "settings.field.html_bom_mode",
+            Self::HtmlBomSplitRatio => "settings.field.html_bom_split_ratio",
+            Self::HtmlCanvasSplitRatio => "settings.field.html_canvas_split_ratio",
+            Self::HtmlGroupSelectsFiltered => "settings.field.html_group_selects_filtered",
+            Self::HtmlExactRefMode => "settings.field.html_exact_ref_mode",
+            Self::HtmlCheckboxes => "settings.field.html_checkboxes",
+            Self::HtmlMarkWhenChecked => "settings.field.html_mark_when_checked",
             Self::HtmlFields => "settings.field.html_fields",
         }
     }
@@ -695,6 +1232,11 @@ impl GuiField {
             Self::TemplateDir
                 | Self::OutputDir
                 | Self::HtmlBoardRotation
+                | Self::HtmlBomSplitRatio
+                | Self::HtmlCanvasSplitRatio
+                | Self::HtmlLabelRatioRef
+                | Self::HtmlLabelRatioValue
+                | Self::HtmlLabelRatioPad
                 | Self::HtmlCheckboxes
                 | Self::HtmlMarkWhenChecked
                 | Self::HtmlFields
@@ -730,7 +1272,12 @@ mod tests {
         let with_reset = [
             GuiField::TemplateDir,
             GuiField::OutputDir,
+            GuiField::HtmlLabelRatioRef,
+            GuiField::HtmlLabelRatioValue,
+            GuiField::HtmlLabelRatioPad,
             GuiField::HtmlBoardRotation,
+            GuiField::HtmlBomSplitRatio,
+            GuiField::HtmlCanvasSplitRatio,
             GuiField::HtmlCheckboxes,
             GuiField::HtmlMarkWhenChecked,
             GuiField::HtmlFields,
@@ -740,30 +1287,13 @@ mod tests {
             .filter(|f| f.shows_reset())
             .collect();
         assert_eq!(shown, with_reset, "reset-button classification changed");
-        assert_eq!(shown.len(), 6);
-        assert_eq!(GuiField::ALL.len() - shown.len(), 14);
-        // 每个枚举/Switch 字段都不可显示恢复按钮，防新增字段漏归类。
+        assert_eq!(shown.len(), 11);
+        assert_eq!(GuiField::ALL.len() - shown.len(), 32);
+        // 新增字段若漏归类，这里会立刻失败。
         for field in GuiField::ALL {
-            let is_enum_or_switch = matches!(
-                field,
-                GuiField::Theme
-                    | GuiField::Locale
-                    | GuiField::Accent
-                    | GuiField::Unit
-                    | GuiField::MaxWorkers
-                    | GuiField::HtmlDarkMode
-                    | GuiField::HtmlShowPads
-                    | GuiField::HtmlShowFabrication
-                    | GuiField::HtmlShowSilkscreen
-                    | GuiField::HtmlHighlightPin1
-                    | GuiField::HtmlRedrawOnDrag
-                    | GuiField::HtmlOffsetBackRotation
-                    | GuiField::HtmlBomView
-                    | GuiField::HtmlLayerView
-            );
             assert_eq!(
                 field.shows_reset(),
-                !is_enum_or_switch,
+                with_reset.contains(&field),
                 "{field:?} classification mismatch"
             );
         }

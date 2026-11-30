@@ -8,6 +8,10 @@
 
 **交付 HTML 必须用 `silkbom_cli preview <brd>`**：只有内存直通带 `padnumbersGz`；`render <ibom.json>` 注入 `padnumbers=null`，焊盘无引脚号（official exportJson 本身也无该字段）。
 
+## 配置字段契约
+
+`///CONFIG///` 注入的 `var config = {...}` 共 39 字段，取自内置 fork 模板的默认设置面（`util.js` `initDefaults` / `namespace.js` state）。浏览器 `storage` 优先，config 仅提供缺省值：焊接勾选、列顺序、隐藏列、网络配色与自定义颜色属于运行时状态，由 `storage` 持有，不进 config。主题与语言为三态：`theme`=`auto|light|dark`、`language`=`auto|zh-CN|en`，`auto` 分别跟随系统与浏览器语言；设置抽屉用 Segmented（主题 `#themeSeg`、语言 `#languageSeg`），顶栏快捷按钮保留。`storage` 只保留 `theme`/`language` 两个三态键，旧 `followSystemTheme`/`followSystemLanguage` 键已废弃。上游的 `dark_mode`/`custom_metadata` 已移除，未知字段按 `deny_unknown_fields` 拒绝。`ibom_version` 走 `pcbdata.ibom_version` 注入，不是 `var config` 的用户设置面（字段仍保留在配置 JSON 中供 CLI 覆盖）。
+
 ## 渲染与交互契约
 
 - 渲染调度唯一入口 `IBOM.render.requestRender(scope, level)`（合帧）/`renderNow`（同步落地）；scope=`front|back|all`，level=`highlight<full<size`。主题色初始化时快照为 JS 表，画布/色块不读 CSS 变量。Path2D/measureText 缓存；`Drawing::Text.width` 用 `char_width`。

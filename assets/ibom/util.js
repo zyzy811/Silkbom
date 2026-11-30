@@ -369,7 +369,7 @@ function overwriteSettings(newSettings) {
   Object.assign(IBOM.state.settings, newSettings);
   // 取消正在防抖的查找：否则旧查询词会在导入后落到新设置上。
   IBOM.bom.updateRefLookup("");
-  IBOM.i18n.setLanguage(IBOM.state.settings.language || "zh-CN");
+  IBOM.i18n.setLanguage(IBOM.state.settings.language || "auto");
   IBOM.storage.write("bomlayout", IBOM.state.settings.bomlayout);
   if (IBOM.state.settings.canvasDir) {
     IBOM.storage.write("canvasDir", IBOM.state.settings.canvasDir);
@@ -411,6 +411,8 @@ function overwriteSettings(newSettings) {
   IBOM.bom.setHighlightRowOnClick(IBOM.state.settings.highlightRowOnClick);
   document.getElementById("highlightRowOnClickCheckbox").checked = IBOM.state.settings.highlightRowOnClick;
   IBOM.bom.setTheme(IBOM.state.settings.themeMode);
+  IBOM.bom.populateThemeSeg();
+  IBOM.bom.populateLanguageSeg();
   IBOM.bom.setHighlightPin1(IBOM.state.settings.highlightpin1);
   IBOM.storage.write("boardRotation", IBOM.state.settings.boardRotation);
   document.getElementById("boardRotation").value = IBOM.state.settings.boardRotation / 5;
@@ -453,15 +455,11 @@ function backfillFootprintValues() {
 }
 
 function initDefaults() {
-  // 跟随系统语言是全局偏好，默认开启；显式关闭后才使用已存 language。
-  var storedFollow = IBOM.storage.read("followSystemLanguage");
-  var followLanguage = storedFollow === null || storedFollow !== "false";
-  IBOM.state.settings.followSystemLanguage = followLanguage;
-  var language = followLanguage
-    ? IBOM.i18n.systemLanguage()
-    : (IBOM.storage.read("language") || "zh-CN");
-  IBOM.i18n.setLanguage(language);
-  IBOM.i18n.syncFollowSystemLanguage();
+  // 语言三态：auto（跟随浏览器）/ zh-CN / en；storage 优先，config 仅缺省。
+  var storedLanguage = IBOM.storage.read("language");
+  var languageMode = storedLanguage === null ? config.language : storedLanguage;
+  if (!["auto", "zh-CN", "en"].includes(languageMode)) languageMode = "auto";
+  IBOM.i18n.setLanguage(languageMode);
   IBOM.i18n.watchSystemLanguage();
   IBOM.state.settings.bomlayout = IBOM.storage.read("bomlayout");
   if (IBOM.state.settings.bomlayout === null) {
@@ -479,7 +477,7 @@ function initDefaults() {
   }
   IBOM.state.settings.bommode = IBOM.storage.read("bommode");
   if (IBOM.state.settings.bommode === null) {
-    IBOM.state.settings.bommode = "ungrouped";
+    IBOM.state.settings.bommode = config.bom_mode || "ungrouped";
   }
   if (IBOM.state.settings.bommode == "netlist" && IBOM.data.nets().length === 0) {
     IBOM.state.settings.bommode = "ungrouped";
@@ -501,13 +499,17 @@ function initDefaults() {
   // 「只勾选搜到的」初始态（storage 或默认关闭）。任意 BOM 模式都可设置；
   // 写入收窄只在合并BOM模式下生效（见 createCheckboxHandlers）。
   var gsf = IBOM.storage.read("groupSelectsFiltered");
-  IBOM.state.settings.groupSelectsFiltered = gsf === "true" || gsf === true;
+  IBOM.state.settings.groupSelectsFiltered = gsf === null
+    ? !!config.group_selects_filtered
+    : (gsf === "true" || gsf === true);
   var gsfEl = document.getElementById("groupSelectsFiltered");
   if (gsfEl) gsfEl.checked = IBOM.state.settings.groupSelectsFiltered;
 
   // 精确位号模式是查找入口偏好，与筛选开关分开存储；按钮激活态由 refreshExactRefButton 统一同步。
   var exactRef = IBOM.storage.read("exactRefMode");
-  IBOM.state.settings.exactRefMode = exactRef === "true" || exactRef === true;
+  IBOM.state.settings.exactRefMode = exactRef === null
+    ? !!config.exact_ref_mode
+    : (exactRef === "true" || exactRef === true);
 
   var highlightpin1 = IBOM.storage.read("highlightpin1") || config.highlight_pin1;
   if (highlightpin1 === "false") highlightpin1 = "none";
@@ -536,32 +538,37 @@ function initDefaults() {
   // 读写都走 storage.prefixFor(key)，加 "IBOM.bom." 前缀会读到另一个 key。
   initBooleanSetting("padsVisible", config.show_pads, "padsCheckbox", IBOM.bom.padsVisible);
   initBooleanSetting("fabricationVisible", config.show_fabrication, "fabricationCheckbox", IBOM.bom.fabricationVisible);
-  initBooleanSetting("fabricationTextVisible", false, "fabricationTextCheckbox", IBOM.bom.fabricationTextVisible);
-  initBooleanSetting("fabricationEdgeVisible", true, "fabricationEdgeCheckbox", IBOM.bom.fabricationEdgeVisible);
-  initBooleanSetting("fabricationGraphicsVisible", true, "fabricationGraphicsCheckbox", IBOM.bom.fabricationGraphicsVisible);
+  initBooleanSetting("fabricationTextVisible", config.fabrication_text_visible, "fabricationTextCheckbox", IBOM.bom.fabricationTextVisible);
+  initBooleanSetting("fabricationEdgeVisible", config.fabrication_edge_visible, "fabricationEdgeCheckbox", IBOM.bom.fabricationEdgeVisible);
+  initBooleanSetting("fabricationGraphicsVisible", config.fabrication_graphics_visible, "fabricationGraphicsCheckbox", IBOM.bom.fabricationGraphicsVisible);
   initBooleanSetting("silkscreenVisible", config.show_silkscreen, "silkscreenCheckbox", IBOM.bom.silkscreenVisible);
-  initBooleanSetting("silkTextVisible", true, "silkTextCheckbox", IBOM.bom.silkTextVisible);
-  initBooleanSetting("silkGraphicsVisible", true, "silkGraphicsCheckbox", IBOM.bom.silkGraphicsVisible);
-  initBooleanSetting("referencesVisible", true, "referencesCheckbox", IBOM.bom.referencesVisible);
-  initBooleanSetting("valuesVisible", false, "valuesCheckbox", IBOM.bom.valuesVisible);
-  initBooleanSetting("padNumbersVisible", true, "padNumbersCheckbox", IBOM.bom.padNumbersVisible);
-  initBooleanSetting("textStroke", false, "textStrokeCheckbox", IBOM.bom.setTextStroke);
+  initBooleanSetting("silkTextVisible", config.silk_text_visible, "silkTextCheckbox", IBOM.bom.silkTextVisible);
+  initBooleanSetting("silkGraphicsVisible", config.silk_graphics_visible, "silkGraphicsCheckbox", IBOM.bom.silkGraphicsVisible);
+  initBooleanSetting("referencesVisible", config.references_visible, "referencesCheckbox", IBOM.bom.referencesVisible);
+  initBooleanSetting("valuesVisible", config.values_visible, "valuesCheckbox", IBOM.bom.valuesVisible);
+  initBooleanSetting("padNumbersVisible", config.pad_numbers_visible, "padNumbersCheckbox", IBOM.bom.padNumbersVisible);
+  initBooleanSetting("textStroke", config.text_stroke, "textStrokeCheckbox", IBOM.bom.setTextStroke);
   if ("tracks" in pcbdata) {
-    initBooleanSetting("tracksVisible", true, "tracksCheckbox", IBOM.bom.tracksVisible);
-    initBooleanSetting("zonesVisible", true, "zonesCheckbox", IBOM.bom.zonesVisible);
+    initBooleanSetting("tracksVisible", config.tracks_visible, "tracksCheckbox", IBOM.bom.tracksVisible);
+    initBooleanSetting("zonesVisible", config.zones_visible, "zonesCheckbox", IBOM.bom.zonesVisible);
   } else {
     document.getElementById("tracksAndZonesCheckboxes").style.display = "none";
     IBOM.bom.tracksVisible(false);
     IBOM.bom.zonesVisible(false);
   }
-  initBooleanSetting("dnpOutline", false, "dnpOutlineCheckbox", IBOM.bom.dnpOutline);
+  initBooleanSetting("dnpOutline", config.dnp_outline, "dnpOutlineCheckbox", IBOM.bom.dnpOutline);
   initBooleanSetting("redrawOnDrag", config.redraw_on_drag, "dragCheckbox", IBOM.render.setRedrawOnDrag);
-  initBooleanSetting("highlightRowOnClick", true, "highlightRowOnClickCheckbox", IBOM.bom.setHighlightRowOnClick);
-  initBooleanSetting("autoLocateOnRowClick", true, "autoLocateOnRowClickCheckbox", IBOM.bom.setAutoLocateOnRowClick);
+  initBooleanSetting("highlightRowOnClick", config.highlight_row_on_click, "highlightRowOnClickCheckbox", IBOM.bom.setHighlightRowOnClick);
+  initBooleanSetting("autoLocateOnRowClick", config.auto_locate_on_row_click, "autoLocateOnRowClickCheckbox", IBOM.bom.setAutoLocateOnRowClick);
   // 主题三态：auto（跟随系统，默认）/ light / dark；只认 theme 键。
   var theme = IBOM.storage.read("theme");
+  if (!["auto", "light", "dark"].includes(theme)) theme = config.theme || "auto";
   if (!["auto", "light", "dark"].includes(theme)) theme = "auto";
   IBOM.bom.setTheme(theme);
+  // 正常加载路径也要构建三态 Segmented；只放在 overwriteSettings 会导致
+  // 设置抽屉里只有空容器，顶栏快捷切换虽可用但抽屉三态按钮缺失。
+  IBOM.bom.populateThemeSeg();
+  IBOM.bom.populateLanguageSeg();
 
   var fields = ["checkboxes", "Assembly", "References"].concat(config.fields).concat(["Quantity"]);
   var hcols = JSON.parse(IBOM.storage.read("hiddenColumns"));
@@ -570,6 +577,13 @@ function initDefaults() {
   }
   IBOM.state.settings.hiddenColumns = hcols.filter(e => fields.includes(e));
   document.getElementById("reflookup").disabled = IBOM.state.settings.hiddenColumns.includes("References");
+
+  var bomRatio = IBOM.storage.read("bomSplitRatio");
+  IBOM.state.settings.bomSplitRatio = bomRatio === null
+    ? config.bom_split_ratio : parseFloat(bomRatio);
+  var canvasRatio = IBOM.storage.read("canvasSplitRatio");
+  IBOM.state.settings.canvasSplitRatio = canvasRatio === null
+    ? config.canvas_split_ratio : parseFloat(canvasRatio);
 
   var cord = JSON.parse(IBOM.storage.read("columnOrder"));
   if (cord === null) {
@@ -593,7 +607,9 @@ function initDefaults() {
   ["Ref", "Value", "Pad"].forEach(function (which) {
     var key = "labelRatio" + which;
     var stored = IBOM.storage.read(key);
-    IBOM.render.setLabelRatio(which, stored == null ? 0.4 : parseFloat(stored));
+    var ratioDefault = which === "Ref" ? config.label_ratio_ref
+      : (which === "Value" ? config.label_ratio_value : config.label_ratio_pad);
+    IBOM.render.setLabelRatio(which, stored == null ? ratioDefault : parseFloat(stored));
     var input = document.getElementById("labelRatio" + which);
     if (input) input.value = IBOM.state.settings[key];
   });

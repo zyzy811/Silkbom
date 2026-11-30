@@ -1,7 +1,7 @@
 //! GUI 主题门面。所有颜色 / 圆角 / 字号 / 图标映射来自 [`tokens`]。
 //!
-//! 主题只作用于 egui / elegance，不进入 `HtmlConfig`；HTML 的 `dark_mode`
-//! 是独立设置，见 `settings::Settings::html_config`。
+//! 主题只作用于 egui / elegance，不进入 `HtmlConfig`；HTML 的 `theme`
+//! 是独立三态设置（auto / light / dark），见 `settings::Settings::html_config`。
 
 mod tokens;
 

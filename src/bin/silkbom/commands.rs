@@ -425,11 +425,11 @@ mod tests {
             "silkbom-html-config-{}-{nanos}.json",
             std::process::id()
         ));
-        fs::write(&path, r#"{"dark_mode":true}"#).expect("write temp config");
+        fs::write(&path, r#"{"theme":"dark"}"#).expect("write temp config");
         let parsed = parse_html_config(Some(format!("@{}", path.display())))
             .unwrap_or_else(|e| panic!("config file parses: {}", e.message()));
         fs::remove_file(&path).expect("remove temp config");
-        assert!(parsed.dark_mode);
+        assert_eq!(parsed.theme, "dark");
         assert_eq!(parsed.layer_view, HtmlConfig::default().layer_view);
 
         let err = parse_html_config(Some("@".to_owned())).unwrap_err();

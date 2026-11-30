@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use silkbom_gui::settings::{
-    BomView, GuiField, HtmlSection, LayerView, LocaleChoice, Pin1Highlight, SettingsGroup,
-    ThemeChoice,
+    BomMode, BomView, GuiField, HtmlLanguage, HtmlSection, HtmlTheme, LayerView, LocaleChoice,
+    Pin1Highlight, SettingsGroup, ThemeChoice,
 };
 use silkbom_gui::theme::AccentChoice;
 
@@ -77,11 +77,14 @@ fn every_used_key_has_translations_in_both_locales() {
         ));
     }
 
-    let enum_keys: [&[&str]; 10] = [
+    let enum_keys: [&[&str]; 13] = [
         &LocaleChoice::ALL.map(LocaleChoice::label_key),
         &ThemeChoice::ALL.map(ThemeChoice::label_key),
+        &HtmlTheme::ALL.map(HtmlTheme::label_key),
+        &HtmlLanguage::ALL.map(HtmlLanguage::label_key),
         &Pin1Highlight::ALL.map(Pin1Highlight::label_key),
         &BomView::ALL.map(BomView::label_key),
+        &BomMode::ALL.map(BomMode::label_key),
         &LayerView::ALL.map(LayerView::label_key),
         &SettingsGroup::ALL.map(SettingsGroup::label_key),
         &HtmlSection::ALL.map(HtmlSection::label_key),

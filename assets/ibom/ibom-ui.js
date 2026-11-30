@@ -1441,6 +1441,61 @@ function closeCheckboxColumnsEditor() {
   if (focus && focus.focus) focus.focus();
 }
 
+// 主题/语言三态 Segmented：与高亮第一引脚同构，构建一次，语言切换经
+// applyToDom 刷新 data-i18n 文案。
+function populateTriSeg(containerId, options, currentValue, onPick, ariaKey) {
+  var container = document.getElementById(containerId);
+  if (!container || container.dataset.built) return;
+  container.dataset.built = "1";
+  var group = document.createElement("div");
+  group.className = "mark-when-segmented";
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", IBOM.i18n.text(ariaKey));
+  for (let [value, i18nKey] of options) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.setAttribute("role", "radio");
+    btn.dataset.value = value;
+    btn.setAttribute("data-i18n", i18nKey);
+    btn.textContent = IBOM.i18n.text(i18nKey);
+    btn.onclick = function () { onPick(value); };
+    group.appendChild(btn);
+  }
+  container.appendChild(group);
+  refreshTriSeg(containerId, currentValue());
+  updateSegThumb(group, false);
+}
+
+function refreshTriSeg(containerId, currentValue) {
+  var group = document.querySelector("#" + containerId + " .mark-when-segmented");
+  if (!group) return;
+  for (var btn of group.querySelectorAll(".seg-btn")) {
+    var on = btn.dataset.value === currentValue;
+    btn.classList.toggle("seg-active", on);
+    btn.setAttribute("aria-checked", String(on));
+  }
+  if (group.dataset.segThumbReady === "1") updateSegThumb(group, true);
+}
+
+function populateThemeSeg() {
+  populateTriSeg("themeSeg", [
+    ["auto", "menu.theme.auto"],
+    ["light", "menu.theme.light"],
+    ["dark", "menu.theme.dark"],
+  ], function () { return IBOM.state.settings.themeMode || "auto"; },
+    function (v) { IBOM.bom.setTheme(v); }, "menu.colorTheme");
+}
+
+function populateLanguageSeg() {
+  populateTriSeg("languageSeg", [
+    ["auto", "menu.language.auto"],
+    ["zh-CN", "menu.language.zh_cn"],
+    ["en", "menu.language.en"],
+  ], function () { return IBOM.state.settings.language || "auto"; },
+    function (v) { IBOM.i18n.setLanguage(v); }, "menu.language");
+}
+
 // 高亮第一引脚：Segmented 单选组合（不高亮/始终/选中时）。选项是静态三项，
 // 构建一次即可；语言切换经 applyToDom 刷新 data-i18n 文案。
 const HIGHLIGHT_PIN1_OPTIONS = [

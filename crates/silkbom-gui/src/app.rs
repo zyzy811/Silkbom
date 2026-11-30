@@ -29,9 +29,9 @@ use silkbom::probe::{inspect, BoardFormat, BrdInspection};
 use crate::core::{format_elapsed, ConvertOptions, JobId, JobState, LogRecord, Runner, UiMessage};
 use crate::i18n::tr;
 use crate::settings::{
-    format_list, parse_list, BomView, GuiField, HtmlSection, LayerView, LocaleChoice,
-    Pin1Highlight, Settings, SettingsGroup, ThemeChoice, BOARD_ROTATION_MAX_DEG,
-    BOARD_ROTATION_STEP_DEG,
+    format_list, parse_list, BomMode, BomView, GuiField, HtmlLanguage, HtmlSection, HtmlTheme,
+    LayerView, LocaleChoice, Pin1Highlight, Settings, SettingsGroup, ThemeChoice,
+    BOARD_ROTATION_MAX_DEG, BOARD_ROTATION_STEP_DEG,
 };
 use crate::theme::{
     current, icon, AccentChoice, EMPTY_STATE_ICON_SIZE, FIELD_APPLY_SLOT, FIELD_CONTROL_MAX_WIDTH,
@@ -553,6 +553,42 @@ impl SilkbomApp {
         let mut fields_draft = std::mem::take(&mut self.fields_draft);
         let mut checkboxes_draft = std::mem::take(&mut self.checkboxes_draft);
 
+        // 大量同构控件用宏生成控件表达式，文案与样式仍与既有字段一致。
+        macro_rules! html_switch {
+            ($ui:ident, $member:ident) => {{
+                $ui.add(
+                    elegance::Switch::new(&mut self.settings.$member, tr("common.enable"))
+                        .hide_label(),
+                );
+            }};
+        }
+        macro_rules! html_ratio {
+            ($ui:ident, $member:ident, $min:expr, $max:expr) => {{
+                // 与板旋转滑块同构：在 32px 字段行里套一条居中的细槽。
+                let slot = $ui.max_rect();
+                let slider_rect = Rect::from_center_size(
+                    slot.center(),
+                    Vec2::new(slot.width(), SLIDER_ROW_HEIGHT),
+                );
+                let mut slider_ui = $ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(slider_rect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                let response = slider_ui.add(
+                    elegance::Slider::new(&mut self.settings.$member, ($min)..=($max))
+                        .desired_width(slot.width())
+                        .step(1.0)
+                        .suffix("%"),
+                );
+                let steps = crate::widgets::wheel_steps($ui.ctx(), &response);
+                if steps != 0 {
+                    let next = self.settings.$member + steps;
+                    self.settings.$member = next.clamp($min, $max);
+                }
+            }};
+        }
+
         elegance::Card::new()
             .heading(heading.to_owned())
             .show(ui, |ui| {
@@ -727,13 +763,20 @@ impl SilkbomApp {
                                         );
                                         self.settings.max_workers = selected.clamp(1, 2);
                                     }
-                                    GuiField::HtmlDarkMode => {
-                                        ui.add(
-                                            elegance::Switch::new(
-                                                &mut self.settings.dark_mode,
-                                                tr("common.enable"),
-                                            )
-                                            .hide_label(),
+                                    GuiField::HtmlTheme => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.html_theme,
+                                            HtmlTheme::ALL.map(|c| (c, c.label())),
+                                        );
+                                    }
+                                    GuiField::HtmlLanguage => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.html_language,
+                                            HtmlLanguage::ALL.map(|c| (c, c.label())),
                                         );
                                     }
                                     GuiField::HtmlShowPads => {
@@ -885,6 +928,65 @@ impl SilkbomApp {
                                             self.settings.fields = parse_list(&fields_draft);
                                         }
                                     }
+                                    GuiField::HtmlFabricationTextVisible => {
+                                        html_switch!(ui, fabrication_text_visible)
+                                    }
+                                    GuiField::HtmlFabricationEdgeVisible => {
+                                        html_switch!(ui, fabrication_edge_visible)
+                                    }
+                                    GuiField::HtmlFabricationGraphicsVisible => {
+                                        html_switch!(ui, fabrication_graphics_visible)
+                                    }
+                                    GuiField::HtmlSilkTextVisible => {
+                                        html_switch!(ui, silk_text_visible)
+                                    }
+                                    GuiField::HtmlSilkGraphicsVisible => {
+                                        html_switch!(ui, silk_graphics_visible)
+                                    }
+                                    GuiField::HtmlReferencesVisible => {
+                                        html_switch!(ui, references_visible)
+                                    }
+                                    GuiField::HtmlValuesVisible => html_switch!(ui, values_visible),
+                                    GuiField::HtmlPadNumbersVisible => {
+                                        html_switch!(ui, pad_numbers_visible)
+                                    }
+                                    GuiField::HtmlTextStroke => html_switch!(ui, text_stroke),
+                                    GuiField::HtmlLabelRatioRef => {
+                                        html_ratio!(ui, label_ratio_ref_pct, 5, 80)
+                                    }
+                                    GuiField::HtmlLabelRatioValue => {
+                                        html_ratio!(ui, label_ratio_value_pct, 5, 80)
+                                    }
+                                    GuiField::HtmlLabelRatioPad => {
+                                        html_ratio!(ui, label_ratio_pad_pct, 5, 80)
+                                    }
+                                    GuiField::HtmlTracksVisible => html_switch!(ui, tracks_visible),
+                                    GuiField::HtmlZonesVisible => html_switch!(ui, zones_visible),
+                                    GuiField::HtmlDnpOutline => html_switch!(ui, dnp_outline),
+                                    GuiField::HtmlBomMode => {
+                                        inline_select(
+                                            ui,
+                                            field.key(),
+                                            &mut self.settings.bom_mode,
+                                            BomMode::ALL.map(|c| (c, c.label())),
+                                        );
+                                    }
+                                    GuiField::HtmlBomSplitRatio => {
+                                        html_ratio!(ui, bom_split_ratio_pct, 10, 90)
+                                    }
+                                    GuiField::HtmlCanvasSplitRatio => {
+                                        html_ratio!(ui, canvas_split_ratio_pct, 10, 90)
+                                    }
+                                    GuiField::HtmlHighlightRowOnClick => {
+                                        html_switch!(ui, highlight_row_on_click)
+                                    }
+                                    GuiField::HtmlAutoLocateOnRowClick => {
+                                        html_switch!(ui, auto_locate_on_row_click)
+                                    }
+                                    GuiField::HtmlGroupSelectsFiltered => {
+                                        html_switch!(ui, group_selects_filtered)
+                                    }
+                                    GuiField::HtmlExactRefMode => html_switch!(ui, exact_ref_mode),
                                 }
                             },
                         );
@@ -1731,7 +1833,7 @@ mod tests {
         let mut heights = Vec::new();
         for field in [
             GuiField::Unit,
-            GuiField::HtmlDarkMode,
+            GuiField::HtmlTheme,
             GuiField::HtmlBomView,
             GuiField::HtmlFields,
         ] {

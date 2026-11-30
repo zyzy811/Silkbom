@@ -21,7 +21,7 @@ PARTS = ("ibom-state.js", "ibom-core.js", "ibom-ui.js", "ibom-entry.js")
 # 占位符必须紧邻、零分隔符；拼接后才能逐字节还原切分前的 ibom.js。
 SEPARATOR = b""
 # 阶段 2 基线：6 个不可变常量改 const + 12 个虚拟滚动 var 收敛到 ibomState.virtual。
-BASELINE_SHA256 = "bd873cb03c9deb173bf2d95a6a821eaf46af67ed782edcc5afed208a8111360e"
+BASELINE_SHA256 = "98b8e0c6540152a1dcbd75c5cfee04516ef2f25014f465cf733a2cce4c233557"
 
 
 def fail(msg: str) -> "NoReturn":

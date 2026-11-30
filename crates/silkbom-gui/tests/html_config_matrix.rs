@@ -18,10 +18,9 @@ fn changed(mutate: impl FnOnce(&mut HtmlConfig)) -> HtmlConfig {
     config
 }
 
-/// 每个暴露/不暴露字段各取一个非默认值；其余字段保持 Default。
+/// 39 个字段各取一个非默认值；其余字段保持 Default。
 fn variants() -> Vec<(&'static str, HtmlConfig)> {
     vec![
-        ("dark_mode", changed(|c| c.dark_mode = true)),
         ("show_pads", changed(|c| c.show_pads = false)),
         ("show_fabrication", changed(|c| c.show_fabrication = true)),
         ("show_silkscreen", changed(|c| c.show_silkscreen = false)),
@@ -47,10 +46,6 @@ fn variants() -> Vec<(&'static str, HtmlConfig)> {
             changed(|c| c.mark_when_checked = "空贴".into()),
         ),
         (
-            "custom_metadata",
-            changed(|c| c.custom_metadata = "matrix".into()),
-        ),
-        (
             "source_sha16",
             changed(|c| c.source_sha16 = "deadbeef".into()),
         ),
@@ -58,6 +53,63 @@ fn variants() -> Vec<(&'static str, HtmlConfig)> {
         (
             "ibom_version",
             changed(|c| c.ibom_version = "(matrix)".into()),
+        ),
+        ("theme", changed(|c| c.theme = "dark".into())),
+        ("language", changed(|c| c.language = "en".into())),
+        ("bom_mode", changed(|c| c.bom_mode = "netlist".into())),
+        ("bom_split_ratio", changed(|c| c.bom_split_ratio = 0.7)),
+        (
+            "canvas_split_ratio",
+            changed(|c| c.canvas_split_ratio = 0.6),
+        ),
+        (
+            "group_selects_filtered",
+            changed(|c| c.group_selects_filtered = true),
+        ),
+        ("exact_ref_mode", changed(|c| c.exact_ref_mode = true)),
+        (
+            "fabrication_text_visible",
+            changed(|c| c.fabrication_text_visible = true),
+        ),
+        (
+            "fabrication_edge_visible",
+            changed(|c| c.fabrication_edge_visible = false),
+        ),
+        (
+            "fabrication_graphics_visible",
+            changed(|c| c.fabrication_graphics_visible = false),
+        ),
+        (
+            "silk_text_visible",
+            changed(|c| c.silk_text_visible = false),
+        ),
+        (
+            "silk_graphics_visible",
+            changed(|c| c.silk_graphics_visible = false),
+        ),
+        (
+            "references_visible",
+            changed(|c| c.references_visible = false),
+        ),
+        ("values_visible", changed(|c| c.values_visible = true)),
+        (
+            "pad_numbers_visible",
+            changed(|c| c.pad_numbers_visible = false),
+        ),
+        ("text_stroke", changed(|c| c.text_stroke = true)),
+        ("label_ratio_ref", changed(|c| c.label_ratio_ref = 0.7)),
+        ("label_ratio_value", changed(|c| c.label_ratio_value = 0.6)),
+        ("label_ratio_pad", changed(|c| c.label_ratio_pad = 0.55)),
+        ("tracks_visible", changed(|c| c.tracks_visible = false)),
+        ("zones_visible", changed(|c| c.zones_visible = false)),
+        ("dnp_outline", changed(|c| c.dnp_outline = true)),
+        (
+            "highlight_row_on_click",
+            changed(|c| c.highlight_row_on_click = false),
+        ),
+        (
+            "auto_locate_on_row_click",
+            changed(|c| c.auto_locate_on_row_click = false),
         ),
     ]
 }

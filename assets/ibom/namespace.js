@@ -41,10 +41,14 @@ window.IBOM.i18n = (function () {
         "menu.group.appearance": "外观和语言",
         "menu.scope.user": "通",
         "menu.scope.board": "板",
-        "menu.followSystemTheme": "跟随系统主题",
-        "menu.followSystemThemeHint": "按系统主题自动切换浅色/深色",
-        "menu.followSystemLanguage": "跟随浏览器语言",
-        "menu.followSystemLanguageHint": "按浏览器语言切换界面",
+        "menu.colorTheme": "主题",
+        "menu.theme.auto": "自动",
+        "menu.theme.light": "浅色",
+        "menu.theme.dark": "深色",
+        "menu.language": "语言",
+        "menu.language.auto": "自动",
+        "menu.language.zh_cn": "简体中文",
+        "menu.language.en": "English",
         "menu.settings": "设置",
         "menu.groupedOnly": "合并BOM",
         "menu.toggleTheme": "切换深色/浅色主题",
@@ -276,10 +280,14 @@ window.IBOM.i18n = (function () {
         "menu.group.appearance": "Appearance & language",
         "menu.scope.user": "U",
         "menu.scope.board": "B",
-        "menu.followSystemTheme": "Follow system theme",
-        "menu.followSystemThemeHint": "Switch light/dark with the system theme",
-        "menu.followSystemLanguage": "Follow browser language",
-        "menu.followSystemLanguageHint": "Use browser language for UI",
+        "menu.colorTheme": "Theme",
+        "menu.theme.auto": "Auto",
+        "menu.theme.light": "Light",
+        "menu.theme.dark": "Dark",
+        "menu.language": "Language",
+        "menu.language.auto": "Auto",
+        "menu.language.zh_cn": "简体中文",
+        "menu.language.en": "English",
         "menu.settings": "Settings",
         "menu.groupedOnly": "Merge BOM",
         "menu.toggleTheme": "Toggle dark/light theme",
@@ -485,7 +493,7 @@ window.IBOM.i18n = (function () {
   }
 
   function current() {
-    var lang = IBOM.state && IBOM.state.settings && IBOM.state.settings.language;
+    var lang = IBOM.state && IBOM.state.settings && IBOM.state.settings.resolvedLanguage;
     return isSupported(lang) ? lang : "zh-CN";
   }
 
@@ -549,14 +557,23 @@ window.IBOM.i18n = (function () {
     updateHighlightRowLabel();
   }
 
-  function setLanguage(lang) {
-    if (!isSupported(lang)) lang = "zh-CN";
-    // 同语言短路：initDefaults 首次会以默认 zh-CN 再走一遍，跳过无意义的
-    // applyToDom + storage 写，避免首屏多一次 DOM 遍历。
-    if (IBOM.state.settings.language === lang) return;
-    IBOM.state.settings.language = lang;
-    document.documentElement.lang = lang;
-    if (IBOM.storage) IBOM.storage.write("language", lang);
+  // 三态：auto（跟随浏览器）/ zh-CN / en。storage 存模式；current()
+  // 解析为实际语言，供 BOM 字段与 DOM 文案使用。
+  function setLanguage(mode) {
+    if (mode !== "auto" && !isSupported(mode)) mode = "auto";
+    var resolved = mode === "auto" ? systemLanguage() : mode;
+    // 同模式短路：initDefaults 首次会以默认 auto 再走一遍，跳过无意义的
+    // applyToDom；但仍需落盘，fresh 用户 storage 中也要明确记录 auto。
+    if (IBOM.state.settings.language === mode
+        && IBOM.state.settings.resolvedLanguage === resolved) {
+      document.documentElement.lang = resolved;
+      if (IBOM.storage) IBOM.storage.write("language", mode);
+      return;
+    }
+    IBOM.state.settings.language = mode;
+    IBOM.state.settings.resolvedLanguage = resolved;
+    document.documentElement.lang = resolved;
+    if (IBOM.storage) IBOM.storage.write("language", mode);
     applyToDom();
     syncLanguageToggle();
     // initDefaults 阶段 initDone=false，此时 BOM 表尚未创建；正常切换时重绘表头。
@@ -575,6 +592,7 @@ window.IBOM.i18n = (function () {
     if (IBOM.bom && IBOM.bom.refreshMetadataLabels) {
       IBOM.bom.refreshMetadataLabels();
     }
+    syncLanguageSeg();
   }
 
   // 浏览器语言 → 本项目支持的两种语言；zh-* 都归到简体中文。
@@ -584,18 +602,22 @@ window.IBOM.i18n = (function () {
     return /^zh/i.test(nav) ? "zh-CN" : "en";
   }
 
-  // 跟随系统语言是用户级偏好（与主题一样不随板子切换），存全局桶。
+  // 兼容入口：旧调用 setFollowSystemLanguage(true/false) 映射到三态。
   function setFollowSystemLanguage(follow) {
-    follow = follow === true || follow === "true" || follow === "on";
-    IBOM.state.settings.followSystemLanguage = follow;
-    if (IBOM.storage) IBOM.storage.write("followSystemLanguage", String(follow));
-    syncFollowSystemLanguage();
-    if (follow) setLanguage(systemLanguage());
+    setLanguage(follow === true || follow === "true" || follow === "on" ? "auto" : current());
   }
 
-  function syncFollowSystemLanguage() {
-    var cb = document.getElementById("followSystemLanguageCheckbox");
-    if (cb) cb.checked = !!IBOM.state.settings.followSystemLanguage;
+  // 三态分段控件选中态同步。
+  function syncLanguageSeg() {
+    var group = document.getElementById("languageSeg");
+    if (!group) return;
+    var mode = IBOM.state.settings.language || "auto";
+    for (var btn of group.querySelectorAll(".seg-btn")) {
+      var on = btn.dataset.value === mode;
+      btn.classList.toggle("seg-active", on);
+      btn.setAttribute("aria-checked", String(on));
+    }
+    if (group.dataset.segThumbReady === "1") updateSegThumb(group, true);
   }
 
   // 浏览器没有标准的语言变更事件，languagechange 仅在部分内核触发；
@@ -603,13 +625,12 @@ window.IBOM.i18n = (function () {
   function watchSystemLanguage() {
     if (!window.addEventListener) return;
     window.addEventListener("languagechange", function () {
-      if (IBOM.state.settings.followSystemLanguage) setLanguage(systemLanguage());
+      if (IBOM.state.settings.language === "auto") setLanguage("auto");
     });
   }
 
-  // 顶栏语言胶囊按钮：zh-CN/en 间切换。手动切换自动退出"跟随系统"。
+  // 顶栏语言胶囊按钮：zh-CN/en 间切换。auto 态点击落到明确语言。
   function toggleLanguage() {
-    if (IBOM.state.settings.followSystemLanguage) setFollowSystemLanguage(false);
     setLanguage(current() === "zh-CN" ? "en" : "zh-CN");
   }
 
@@ -630,7 +651,7 @@ window.IBOM.i18n = (function () {
     setLanguage: setLanguage,
     systemLanguage: systemLanguage,
     setFollowSystemLanguage: setFollowSystemLanguage,
-    syncFollowSystemLanguage: syncFollowSystemLanguage,
+    syncLanguageSeg: syncLanguageSeg,
     watchSystemLanguage: watchSystemLanguage,
     toggleLanguage: toggleLanguage,
     syncLanguageToggle: syncLanguageToggle
@@ -651,7 +672,7 @@ window.IBOM.storage = (function () {
   var BOARD_PREFIX = "silkbom:board:v1:";
   // 通用偏好：外观/语言、图层/颜色、元件文字、布局与交互；其余 key 为板级。
   var GLOBAL_KEYS = {
-    theme: true, language: true, followSystemLanguage: true,
+    theme: true, language: true,
     bomlayout: true, canvaslayout: true, canvasDir: true,
     bomSplitRatio: true, canvasSplitRatio: true,
     redrawOnDrag: true, highlightRowOnClick: true, autoLocateOnRowClick: true, groupSelectsFiltered: true,
@@ -810,8 +831,8 @@ window.IBOM.state = {
     checkboxStoredRefs: {},
     darkMode: false,
     themeMode: "auto",
-    language: "zh-CN",
-    followSystemLanguage: true,
+    language: "auto",
+    resolvedLanguage: "zh-CN",
     highlightpin1: "none",
     highlightRowOnClick: true,
     autoLocateOnRowClick: true,

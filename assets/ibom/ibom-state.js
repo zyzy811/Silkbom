@@ -153,7 +153,7 @@ function applyDarkMode(dark) {
   IBOM.render.applyCustomColors();
   IBOM.render.syncColorSwatches();
   syncThemeToggle();
-  syncFollowSystemTheme();
+  syncThemeSeg();
   redrawIfInitDone();
   if (ibomState.ui.initDone) {
     populateBomTable();
@@ -185,19 +185,22 @@ function toggleTheme() {
   setTheme(IBOM.state.settings.darkMode ? "light" : "dark");
 }
 
-// 设置侧栏「跟随系统主题」开关：开=auto，关=按当前深浅固定为 light/dark。
+// 兼容入口：旧调用 setFollowSystemTheme(true/false) 映射到三态。
 function setFollowSystemTheme(follow) {
-  if (follow) {
-    setTheme("auto");
-  } else {
-    setTheme(IBOM.state.settings.darkMode ? "dark" : "light");
-  }
+  setTheme(follow ? "auto" : (IBOM.state.settings.darkMode ? "dark" : "light"));
 }
 
-// 同步「跟随系统」开关 checkbox 与当前 themeMode（auto 时勾选）。
-function syncFollowSystemTheme() {
-  var cb = document.getElementById("followSystemThemeCheckbox");
-  if (cb) cb.checked = IBOM.state.settings.themeMode === "auto";
+// 三态分段控件选中态同步。
+function syncThemeSeg() {
+  var group = document.getElementById("themeSeg");
+  if (!group) return;
+  var mode = IBOM.state.settings.themeMode || "auto";
+  for (var btn of group.querySelectorAll(".seg-btn")) {
+    var on = btn.dataset.value === mode;
+    btn.classList.toggle("seg-active", on);
+    btn.setAttribute("aria-checked", String(on));
+  }
+  if (group.dataset.segThumbReady === "1") updateSegThumb(group, true);
 }
 
 // 设置侧栏主题按钮的 aria-pressed 与日/月图标随 darkMode 状态同步。

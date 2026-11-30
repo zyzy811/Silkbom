@@ -23,8 +23,11 @@ IR 1.0.0 uses fixed integer nanometres. --unit auto|mm|mil selects the unit
 --template-dir <dir>  HTML template directory override (render/preview/convert).
                     Without it, the compiled-in template is used.
 --html-config <json>  HtmlConfig JSON override (preview/render/convert).
-                    Prefix with @ to read JSON from a UTF-8 file. Omitted fields
-                    keep defaults; invalid JSON exits with code 2.
+                    Fields align with the bundled fork template; unknown fields
+                    are rejected and omitted fields keep defaults. `theme` and
+                    `language` are tri-state: auto|light|dark and auto|zh-CN|en
+                    (`auto` follows the system/browser). Prefix with @ to read
+                    JSON from a UTF-8 file; invalid JSON exits with code 2.
 --print-default-config
                     Print the full default HtmlConfig JSON to stdout and exit.
                     Use as the starting point for --html-config @<file>.

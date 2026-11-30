@@ -5,8 +5,8 @@ use eframe::Storage;
 use silkbom::format::OutputUnit;
 use silkbom::html::config::HtmlConfig;
 use silkbom_gui::settings::{
-    format_list, parse_list, BomView, GuiField, HtmlSection, LayerView, LocaleChoice,
-    Pin1Highlight, Settings, SettingsGroup, ThemeChoice,
+    format_list, parse_list, BomMode, BomView, GuiField, HtmlLanguage, HtmlSection, HtmlTheme,
+    LayerView, LocaleChoice, Pin1Highlight, Settings, SettingsGroup, ThemeChoice,
 };
 use silkbom_gui::theme::AccentChoice;
 
@@ -38,18 +38,41 @@ fn all_nondefault() -> Settings {
         template_dir: Some(PathBuf::from("templates")),
         output_dir: Some(PathBuf::from("out")),
         max_workers: 2,
-        dark_mode: true,
+        html_theme: HtmlTheme::Dark,
+        html_language: HtmlLanguage::En,
         show_pads: false,
         show_fabrication: true,
+        fabrication_text_visible: true,
+        fabrication_edge_visible: false,
+        fabrication_graphics_visible: false,
         show_silkscreen: false,
+        silk_text_visible: false,
+        silk_graphics_visible: false,
+        references_visible: false,
+        values_visible: true,
+        pad_numbers_visible: false,
+        text_stroke: true,
+        label_ratio_ref_pct: 65,
+        label_ratio_value_pct: 70,
+        label_ratio_pad_pct: 75,
+        tracks_visible: false,
+        zones_visible: false,
+        dnp_outline: true,
         highlight_pin1: Pin1Highlight::Selected,
         redraw_on_drag: false,
+        highlight_row_on_click: false,
+        auto_locate_on_row_click: false,
         board_rotation: 180,
         offset_back_rotation: true,
-        checkboxes: vec!["已焊接".into(), "a,b".into()],
-        mark_when_checked: "a,b".into(),
         bom_view: BomView::TopBottom,
         layer_view: LayerView::Front,
+        bom_mode: BomMode::Grouped,
+        bom_split_ratio_pct: 70,
+        canvas_split_ratio_pct: 30,
+        group_selects_filtered: true,
+        exact_ref_mode: true,
+        checkboxes: vec!["已焊接".into(), "a,b".into()],
+        mark_when_checked: "a,b".into(),
         fields: vec!["Value".into()],
     }
 }
@@ -72,7 +95,7 @@ fn every_field_has_label_and_unique_key() {
         assert!(!field.label().is_empty(), "{field:?} label is empty");
         assert!(keys.insert(field.key()), "duplicate key: {}", field.key());
     }
-    assert_eq!(GuiField::ALL.len(), 20);
+    assert_eq!(GuiField::ALL.len(), 43);
     for group in SettingsGroup::ALL {
         assert!(
             GuiField::ALL.iter().any(|field| field.group() == group),
@@ -87,10 +110,10 @@ fn page_groups_are_disjoint_and_complete() {
         .into_iter()
         .filter(|field| field.group() == SettingsGroup::Html)
         .collect();
-    assert_eq!(html_fields.len(), 13);
+    assert_eq!(html_fields.len(), 36);
     assert_eq!(GuiField::Theme.group(), SettingsGroup::Appearance);
     assert_eq!(GuiField::OutputDir.group(), SettingsGroup::Conversion);
-    assert_eq!(GuiField::HtmlDarkMode.group(), SettingsGroup::Html);
+    assert_eq!(GuiField::HtmlTheme.group(), SettingsGroup::Html);
 
     let mut seen = std::collections::HashSet::new();
     for section in HtmlSection::ALL {
@@ -99,6 +122,9 @@ fn page_groups_are_disjoint_and_complete() {
             .filter(|field| field.group() == SettingsGroup::Html && section.contains(*field))
             .collect();
         assert!(!fields.is_empty(), "{section:?} has no fields");
+        if section == HtmlSection::Appearance {
+            assert_eq!(fields.len(), 20);
+        }
         for field in fields {
             assert!(seen.insert(field), "field in two HTML sections: {field:?}");
         }
@@ -120,22 +146,44 @@ fn reset_field_restores_each_default() {
 #[test]
 fn html_config_maps_ui_values_to_internal_fields() {
     let config = all_nondefault().html_config();
-    assert!(config.dark_mode);
+    assert_eq!(config.theme, "dark");
+    assert_eq!(config.language, "en");
     assert!(!config.show_pads);
     assert!(config.show_fabrication);
+    assert!(config.fabrication_text_visible);
+    assert!(!config.fabrication_edge_visible);
+    assert!(!config.fabrication_graphics_visible);
     assert!(!config.show_silkscreen);
+    assert!(!config.silk_text_visible);
+    assert!(!config.silk_graphics_visible);
+    assert!(!config.references_visible);
+    assert!(config.values_visible);
+    assert!(!config.pad_numbers_visible);
+    assert!(config.text_stroke);
+    assert!((config.label_ratio_ref - 0.65).abs() < 1e-9);
+    assert!((config.label_ratio_value - 0.70).abs() < 1e-9);
+    assert!((config.label_ratio_pad - 0.75).abs() < 1e-9);
+    assert!(!config.tracks_visible);
+    assert!(!config.zones_visible);
+    assert!(config.dnp_outline);
     assert_eq!(config.highlight_pin1, "selected");
     assert!(!config.redraw_on_drag);
+    assert!(!config.highlight_row_on_click);
+    assert!(!config.auto_locate_on_row_click);
     assert_eq!(config.board_rotation, 36);
     assert!(config.offset_back_rotation);
-    assert_eq!(config.checkboxes, "已焊接,a\\,b");
-    assert_eq!(config.mark_when_checked, "a,b");
     assert_eq!(config.bom_view, "top-bottom");
     assert_eq!(config.layer_view, "F");
+    assert_eq!(config.bom_mode, "grouped");
+    assert!((config.bom_split_ratio - 0.70).abs() < 1e-9);
+    assert!((config.canvas_split_ratio - 0.30).abs() < 1e-9);
+    assert!(config.group_selects_filtered);
+    assert!(config.exact_ref_mode);
+    assert_eq!(config.checkboxes, "已焊接,a\\,b");
+    assert_eq!(config.mark_when_checked, "a,b");
     assert_eq!(config.fields, vec!["Value"]);
     // 不暴露的字段保持 CLI 默认值。
     let defaults = HtmlConfig::default();
-    assert_eq!(config.custom_metadata, defaults.custom_metadata);
     assert_eq!(config.source_sha16, defaults.source_sha16);
     assert_eq!(config.ibom_version, defaults.ibom_version);
     assert_eq!(config.kicad_text_formatting, defaults.kicad_text_formatting);
@@ -227,7 +275,11 @@ fn invalid_or_missing_storage_values_fall_back_to_defaults() {
         .insert(GuiField::MaxWorkers.key().into(), "99".into());
     storage
         .0
-        .insert(GuiField::HtmlDarkMode.key().into(), "12".into());
+        .insert(GuiField::HtmlTheme.key().into(), "12".into());
+    storage.0.insert(
+        GuiField::HtmlBomSplitRatio.key().into(),
+        "not-a-number".into(),
+    );
     storage
         .0
         .insert(GuiField::HtmlBomView.key().into(), "\"sideways\"".into());
