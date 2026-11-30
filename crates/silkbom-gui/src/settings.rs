@@ -188,6 +188,90 @@ impl BomView {
     }
 }
 
+/// BOM 视图组成；对齐 HTML 顶栏「仅 BOM / BOM+PCB / 仅 PCB」。
+/// 与方向组合后写入 `config.bomlayout` 的五态值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BomViewMode {
+    BomOnly,
+    #[default]
+    BomCanvas,
+    CanvasOnly,
+}
+
+impl BomViewMode {
+    pub const ALL: [Self; 3] = [Self::BomOnly, Self::BomCanvas, Self::CanvasOnly];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::BomOnly => "settings.bom.view_bom_only",
+            Self::BomCanvas => "settings.bom.view_bom_canvas",
+            Self::CanvasOnly => "settings.bom.view_canvas_only",
+        }
+    }
+
+    pub fn label(self) -> String {
+        tr(self.label_key())
+    }
+}
+
+/// BOM 布局方向；对齐 HTML 顶栏「左右排布 / 上下排布」。
+/// BOM+PCB 时控制 BOM 与 PCB 的相对方向；仅 PCB 时控制顶层与底层的相对方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasDir {
+    #[default]
+    LeftRight,
+    TopBottom,
+}
+
+impl CanvasDir {
+    pub const ALL: [Self; 2] = [Self::LeftRight, Self::TopBottom];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::LeftRight => "settings.bom.left_right",
+            Self::TopBottom => "settings.bom.top_bottom",
+        }
+    }
+
+    pub fn label(self) -> String {
+        tr(self.label_key())
+    }
+}
+
+impl BomView {
+    /// 五态 `bomlayout` 拆出的视图组成。
+    pub fn view_mode(self) -> BomViewMode {
+        match self {
+            Self::BomOnly => BomViewMode::BomOnly,
+            Self::LeftRight | Self::TopBottom => BomViewMode::BomCanvas,
+            Self::CanvasOnlyLr | Self::CanvasOnlyTb => BomViewMode::CanvasOnly,
+        }
+    }
+
+    /// 五态 `bomlayout` 拆出的方向；仅 BOM 无方向（HTML 也会禁用方向组）。
+    pub fn dir(self) -> Option<CanvasDir> {
+        match self {
+            Self::LeftRight | Self::CanvasOnlyLr => Some(CanvasDir::LeftRight),
+            Self::TopBottom | Self::CanvasOnlyTb => Some(CanvasDir::TopBottom),
+            Self::BomOnly => None,
+        }
+    }
+
+    /// 按 HTML `setViewMode()` / `setCanvasDir()` 的规则合成五态值。
+    /// 仅 BOM 时忽略方向；其余两态按最近方向落到对应的 `bomlayout`。
+    pub fn from_mode_dir(mode: BomViewMode, dir: CanvasDir) -> Self {
+        match (mode, dir) {
+            (BomViewMode::BomOnly, _) => Self::BomOnly,
+            (BomViewMode::BomCanvas, CanvasDir::LeftRight) => Self::LeftRight,
+            (BomViewMode::BomCanvas, CanvasDir::TopBottom) => Self::TopBottom,
+            (BomViewMode::CanvasOnly, CanvasDir::LeftRight) => Self::CanvasOnlyLr,
+            (BomViewMode::CanvasOnly, CanvasDir::TopBottom) => Self::CanvasOnlyTb,
+        }
+    }
+}
+
 /// 画布层视图的可编辑值；文案 → `config.layer_view`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -368,6 +452,8 @@ pub struct Settings {
     pub board_rotation: i32,
     pub offset_back_rotation: bool,
     pub bom_view: BomView,
+    /// 最近一次排布方向；仅 BOM 时仍保留，供切回 BOM+PCB / 仅 PCB 时恢复。
+    pub canvas_dir: CanvasDir,
     pub layer_view: LayerView,
     pub bom_mode: BomMode,
     /// 百分比整数存储，避免 f64 破坏 `Eq`；写 HTML 时 /100.0。
@@ -417,6 +503,7 @@ impl Default for Settings {
             board_rotation: 0,
             offset_back_rotation: false,
             bom_view: BomView::LeftRight,
+            canvas_dir: CanvasDir::LeftRight,
             layer_view: LayerView::Both,
             bom_mode: BomMode::Ungrouped,
             bom_split_ratio_pct: 50,
@@ -475,10 +562,15 @@ pub fn format_list(items: &[String]) -> String {
     out
 }
 
+/// 方向是纯 GUI 状态，不进入 `HtmlConfig`；沿用独立键持久化。
+const CANVAS_DIR_STORAGE_KEY: &str = "silkbom.gui.bom_canvas_dir";
+
 impl Settings {
     /// 从 storage 逐字段读取；反序列化失败或键缺失时回退默认值。
     pub fn load(storage: &dyn Storage) -> Self {
         let defaults = Self::default();
+        let bom_view =
+            eframe::get_value(storage, GuiField::HtmlBomView.key()).unwrap_or(defaults.bom_view);
         Self {
             theme: eframe::get_value(storage, GuiField::Theme.key()).unwrap_or(defaults.theme),
             locale: eframe::get_value(storage, GuiField::Locale.key()).unwrap_or(defaults.locale),
@@ -564,8 +656,10 @@ impl Settings {
                 GuiField::HtmlOffsetBackRotation.key(),
             )
             .unwrap_or(defaults.offset_back_rotation),
-            bom_view: eframe::get_value(storage, GuiField::HtmlBomView.key())
-                .unwrap_or(defaults.bom_view),
+            bom_view,
+            canvas_dir: eframe::get_value(storage, CANVAS_DIR_STORAGE_KEY)
+                .or_else(|| bom_view.dir())
+                .unwrap_or(defaults.canvas_dir),
             layer_view: eframe::get_value(storage, GuiField::HtmlLayerView.key())
                 .unwrap_or(defaults.layer_view),
             bom_mode: eframe::get_value(storage, GuiField::HtmlBomMode.key())
@@ -713,6 +807,7 @@ impl Settings {
             &self.offset_back_rotation,
         );
         eframe::set_value(storage, GuiField::HtmlBomView.key(), &self.bom_view);
+        eframe::set_value(storage, CANVAS_DIR_STORAGE_KEY, &self.canvas_dir);
         eframe::set_value(storage, GuiField::HtmlLayerView.key(), &self.layer_view);
         eframe::set_value(storage, GuiField::HtmlBomMode.key(), &self.bom_mode);
         eframe::set_value(
@@ -809,7 +904,10 @@ impl Settings {
             GuiField::HtmlOffsetBackRotation => {
                 self.offset_back_rotation = defaults.offset_back_rotation;
             }
-            GuiField::HtmlBomView => self.bom_view = defaults.bom_view,
+            GuiField::HtmlBomView => {
+                self.bom_view = defaults.bom_view;
+                self.canvas_dir = defaults.canvas_dir;
+            }
             GuiField::HtmlLayerView => self.layer_view = defaults.layer_view,
             GuiField::HtmlBomMode => self.bom_mode = defaults.bom_mode,
             GuiField::HtmlBomSplitRatio => {
@@ -904,16 +1002,26 @@ impl SettingsGroup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HtmlSection {
     Appearance,
+    LayersColors,
+    ComponentText,
     Layout,
     Interaction,
 }
 
 impl HtmlSection {
-    pub const ALL: [Self; 3] = [Self::Appearance, Self::Layout, Self::Interaction];
+    pub const ALL: [Self; 5] = [
+        Self::Appearance,
+        Self::LayersColors,
+        Self::ComponentText,
+        Self::Layout,
+        Self::Interaction,
+    ];
 
     pub fn label_key(self) -> &'static str {
         match self {
             Self::Appearance => "settings.section.appearance",
+            Self::LayersColors => "settings.section.layers_colors",
+            Self::ComponentText => "settings.section.component_text",
             Self::Layout => "settings.section.layout",
             Self::Interaction => "settings.section.interaction",
         }
@@ -925,11 +1033,15 @@ impl HtmlSection {
 
     pub fn contains(self, field: GuiField) -> bool {
         match self {
-            Self::Appearance => matches!(
+            Self::Appearance => {
+                matches!(field, GuiField::HtmlTheme | GuiField::HtmlLanguage)
+            }
+            Self::LayersColors => matches!(
                 field,
-                GuiField::HtmlTheme
-                    | GuiField::HtmlLanguage
-                    | GuiField::HtmlShowPads
+                GuiField::HtmlShowPads
+                    | GuiField::HtmlTracksVisible
+                    | GuiField::HtmlZonesVisible
+                    | GuiField::HtmlDnpOutline
                     | GuiField::HtmlShowFabrication
                     | GuiField::HtmlFabricationTextVisible
                     | GuiField::HtmlFabricationEdgeVisible
@@ -937,16 +1049,16 @@ impl HtmlSection {
                     | GuiField::HtmlShowSilkscreen
                     | GuiField::HtmlSilkTextVisible
                     | GuiField::HtmlSilkGraphicsVisible
-                    | GuiField::HtmlReferencesVisible
+            ),
+            Self::ComponentText => matches!(
+                field,
+                GuiField::HtmlReferencesVisible
                     | GuiField::HtmlValuesVisible
                     | GuiField::HtmlPadNumbersVisible
                     | GuiField::HtmlTextStroke
                     | GuiField::HtmlLabelRatioRef
                     | GuiField::HtmlLabelRatioValue
                     | GuiField::HtmlLabelRatioPad
-                    | GuiField::HtmlTracksVisible
-                    | GuiField::HtmlZonesVisible
-                    | GuiField::HtmlDnpOutline
             ),
             Self::Layout => matches!(
                 field,
@@ -961,8 +1073,8 @@ impl HtmlSection {
             Self::Interaction => matches!(
                 field,
                 GuiField::HtmlHighlightPin1
-                    | GuiField::HtmlRedrawOnDrag
                     | GuiField::HtmlHighlightRowOnClick
+                    | GuiField::HtmlRedrawOnDrag
                     | GuiField::HtmlAutoLocateOnRowClick
                     | GuiField::HtmlGroupSelectsFiltered
                     | GuiField::HtmlExactRefMode
@@ -1243,12 +1355,15 @@ impl GuiField {
         )
     }
 
-    /// 外观与图层卡片中进树形组件的字段。
-    /// 主题、语言与标签比例是平铺设置，不在此列。
+    /// 「图层与颜色」分组中进三棵树的字段：基础层 / 装配层 / 丝印层。
+    /// 点击高亮元件与第一引脚高亮属于交互行为，不进图层树。
     pub fn is_layer_tree_field(self) -> bool {
         matches!(
             self,
             Self::HtmlShowPads
+                | Self::HtmlTracksVisible
+                | Self::HtmlZonesVisible
+                | Self::HtmlDnpOutline
                 | Self::HtmlShowFabrication
                 | Self::HtmlFabricationTextVisible
                 | Self::HtmlFabricationEdgeVisible
@@ -1256,13 +1371,21 @@ impl GuiField {
                 | Self::HtmlShowSilkscreen
                 | Self::HtmlSilkTextVisible
                 | Self::HtmlSilkGraphicsVisible
-                | Self::HtmlReferencesVisible
+        )
+    }
+
+    /// 「元件文字」分组中的字段：位号 / 规格 / 引脚 / 文字描边，
+    /// 以及三个标签比例（与各自的显隐开关同行）。
+    pub fn is_component_text_field(self) -> bool {
+        matches!(
+            self,
+            Self::HtmlReferencesVisible
                 | Self::HtmlValuesVisible
                 | Self::HtmlPadNumbersVisible
                 | Self::HtmlTextStroke
-                | Self::HtmlTracksVisible
-                | Self::HtmlZonesVisible
-                | Self::HtmlDnpOutline
+                | Self::HtmlLabelRatioRef
+                | Self::HtmlLabelRatioValue
+                | Self::HtmlLabelRatioPad
         )
     }
 }
@@ -1328,15 +1451,79 @@ mod tests {
             .into_iter()
             .filter(|field| field.is_layer_tree_field())
             .collect();
-        assert_eq!(tree.len(), 15, "layer tree field set changed");
+        assert_eq!(tree.len(), 11, "layer tree field set changed");
         assert!(
             tree.iter().all(|field| !field.shows_reset()),
             "layer switches must not show a redundant reset button"
         );
         assert!(
+            tree.iter().all(|field| !matches!(
+                field,
+                GuiField::HtmlHighlightPin1 | GuiField::HtmlHighlightRowOnClick
+            )),
+            "highlight interactions must live in the interaction section"
+        );
+        assert!(
+            tree.iter().all(|field| !field.is_component_text_field()),
+            "layer and component text groups must be disjoint"
+        );
+        assert!(
             tree.iter()
-                .all(|field| HtmlSection::Appearance.contains(*field)),
-            "layer tree fields must stay in the appearance card"
+                .all(|field| HtmlSection::LayersColors.contains(*field)),
+            "layer tree fields must stay in the layers card"
+        );
+    }
+
+    #[test]
+    fn highlight_interactions_belong_to_interaction_section() {
+        for field in [
+            GuiField::HtmlHighlightPin1,
+            GuiField::HtmlHighlightRowOnClick,
+        ] {
+            assert!(
+                HtmlSection::Interaction.contains(field),
+                "{field:?} must be rendered in the interaction card"
+            );
+            assert!(
+                !HtmlSection::LayersColors.contains(field),
+                "{field:?} must not reappear in layers and colors"
+            );
+            assert!(
+                !field.is_layer_tree_field(),
+                "{field:?} must not enter a tree"
+            );
+        }
+    }
+
+    #[test]
+    fn component_text_pairs_each_ratio_with_its_switch() {
+        let tree: Vec<_> = GuiField::ALL
+            .into_iter()
+            .filter(|field| field.is_component_text_field())
+            .collect();
+        assert_eq!(tree.len(), 7, "component text field set changed");
+        assert!(
+            tree.iter().all(|field| !field.is_layer_tree_field()),
+            "layer and text trees must be disjoint"
+        );
+        assert!(
+            tree.iter()
+                .all(|field| HtmlSection::ComponentText.contains(*field)),
+            "component text fields must stay in their own card"
+        );
+        let with_reset: Vec<_> = tree
+            .iter()
+            .copied()
+            .filter(|field| field.shows_reset())
+            .collect();
+        assert_eq!(
+            with_reset,
+            vec![
+                GuiField::HtmlLabelRatioRef,
+                GuiField::HtmlLabelRatioValue,
+                GuiField::HtmlLabelRatioPad,
+            ],
+            "only the three ratios need a reset button"
         );
     }
 }

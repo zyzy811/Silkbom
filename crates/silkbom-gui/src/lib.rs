@@ -8,6 +8,7 @@ pub mod color_picker;
 pub mod core;
 pub mod i18n;
 pub mod log_i18n;
+pub mod panic;
 pub mod settings;
 pub mod theme;
 pub mod widgets;

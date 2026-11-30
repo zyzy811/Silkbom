@@ -603,7 +603,7 @@ def toolbar_order(page):
     groups = page.evaluate("""() => [...document.querySelectorAll('#bomcontrols .button-group')]
       .map(g => ({label: g.getAttribute('aria-label'), x: Math.round(g.getBoundingClientRect().x)}))""")
     labels = [g["label"] for g in sorted(groups, key=lambda g: g["x"])]
-    check(labels == ["BOM 行模式", "视图组成", "排列方向", "画布显示层"],
+    check(labels == ["BOM 行模式", "视图组成", "排列方向", "PCB布局"],
           "top toolbar order: data mode, view, layout, layer",
           f"leftToRight={labels}")
     segs = page.evaluate("""() => [...document.querySelectorAll('#bomcontrols .button-group')]
@@ -615,7 +615,7 @@ def toolbar_order(page):
 
 
 def segmented_theme_contrast(page):
-    # 深浅统一：主题选中底 + 主题蓝文字；浅色用更深的 accent 保证 AA 对比度。
+    # 浅色：浅蓝底 + 深蓝字；深色：实蓝底 + 近白字。两组都保证选中态可辨。
     orig = page.evaluate("IBOM.state.settings.themeMode")
     samples = {}
     for theme in ("dark", "light"):
@@ -630,11 +630,11 @@ def segmented_theme_contrast(page):
         }""")
     page.evaluate("t => IBOM.bom.setTheme(t)", orig)
     d, l = samples["dark"], samples["light"]
-    check(d["active"] == "rgb(37, 99, 235)" and d["active"] != d["idle"]
-          and "0.28" in d["thumb"]
+    check(d["active"] == "rgb(230, 244, 255)" and d["active"] != d["idle"]
+          and d["thumb"] == "rgb(22, 58, 115)"
           and l["active"] == "rgb(9, 88, 217)" and l["active"] != l["idle"]
           and l["thumb"] == "rgb(240, 244, 250)",
-          "segmented selected state: theme blue text + selected bg in both themes", f"{samples}")
+          "segmented selected state: solid blue thumb + near-white dark text", f"{samples}")
 
 
 def canvas_layer_order(page):
@@ -690,10 +690,12 @@ def settings_ui(page):
         return e ? e.dataset.scope : '';
       };
       const panel = document.querySelector('.settings-drawer-panel');
-      const rows = [...document.querySelectorAll('.ant-form-item-label-row')].map(r => {
-        const el = r.querySelector('.ant-form-label'), cs = getComputedStyle(el), b = el.getBoundingClientRect();
+      const rows = [...document.querySelectorAll('.settings-slider-stack')].map(r => {
+        const el = r.querySelector(':scope > .ant-form-label');
+        const actions = r.querySelector(':scope > .settings-slider-actions');
+        const cs = getComputedStyle(el), b = el.getBoundingClientRect(), ab = actions.getBoundingClientRect();
         return {text: el.textContent, w: b.width, h: b.height, line: parseFloat(cs.lineHeight),
-                nowrap: cs.whiteSpace};
+                stacked: ab.top >= b.bottom - 1, actionsW: ab.width};
       });
       const sw = document.querySelector('.ant-tree-switcher');
       const btns = [...document.querySelectorAll('.settings-reset-group .ant-btn')];
@@ -726,6 +728,13 @@ def settings_ui(page):
         reset: btns.map(b => b.textContent.trim()),
         resetHandlers: btns.map(b => b.getAttribute('onclick')),
         groups: document.querySelectorAll('.settings-group').length,
+        segments: [...document.querySelectorAll(
+          '.button-group, #themeSeg .mark-when-segmented, '
+          + '#languageSeg .mark-when-segmented, #highlightPin1Container .mark-when-segmented')]
+          .map(g => { const cs = getComputedStyle(g), b = g.querySelector('.seg-btn');
+                      return {h: g.getBoundingClientRect().height,
+                              btnH: b ? b.getBoundingClientRect().height : 0,
+                              pad: cs.padding, border: cs.borderWidth}; }),
         fabEdgeInput: !!document.getElementById('fabricationEdgeCheckbox'),
         fabGraphInput: !!document.getElementById('fabricationGraphicsCheckbox')
       };
@@ -734,9 +743,13 @@ def settings_ui(page):
           and not ui["mixed"] and ui["switcherBg"] == "rgba(0, 0, 0, 0)",
           "378px drawer, per-row scopes only, no theme marks or switcher fill",
           f"ui={ {k: ui[k] for k in ('drawerW', 'marks', 'groupScopes', 'mixed', 'switcherBg')} }")
-    check(all(r["nowrap"] == "nowrap" and r["w"] >= 50 and r["h"] <= r["line"] + 1
-              for r in ui["rows"]) and len(ui["rows"]) == 4,
-          "label rows stay on one line beside scope badge", f"rows={ui['rows']}")
+    check(len(ui["segments"]) == 7
+          and all(s["h"] == 32 and s["btnH"] == 28 and s["pad"] == "1px"
+                  and s["border"] == "1px" for s in ui["segments"]),
+          "all segmented groups share the 32px top-bar style", f"segments={ui['segments']}")
+    check(len(ui["rows"]) == 4
+          and all(r["stacked"] and r["actionsW"] > 0 and r["w"] >= 50 for r in ui["rows"]),
+          "slider rows stack title above actions", f"rows={ui['rows']}")
     check(ui["scopes"] == {"rotation": "板", "highlightRow": "通", "pin1": "板",
                            "checkboxes": "板", "data": "通"},
           "mixed groups annotate storage scope per row", f"scopes={ui['scopes']}")
@@ -2290,6 +2303,24 @@ def default_language_tristate(browser):
           and tri["language"] == ["system", "zh-CN", "en"],
           "theme and language segmented controls expose three states",
           f"tri={tri}")
+    # 与顶栏统一：容器一层 1px 边框 + thumb 阴影，按钮自身无边框；
+    # 挂载点不再复用 .mark-when-segmented，避免内外两层同款边框。
+    outlines = page.evaluate("""() => ['themeSeg', 'languageSeg'].map(id => {
+      const mount = document.getElementById(id);
+      const group = mount && mount.querySelector(':scope > .mark-when-segmented');
+      const thumb = group && group.querySelector(':scope > .seg-thumb');
+      const btn = group && group.querySelector('.seg-btn');
+      return {id, mountStyled: mount && mount.classList.contains('mark-when-segmented'),
+              nested: mount ? mount.querySelectorAll('.mark-when-segmented').length : 0,
+              border: group ? getComputedStyle(group).borderTopWidth : 'missing',
+              shadow: thumb ? getComputedStyle(thumb).boxShadow : 'missing',
+              btnBorder: btn ? getComputedStyle(btn).borderTopWidth : 'missing'};
+    })""")
+    check(all(not o["mountStyled"] and o["nested"] == 1
+              and o["border"] == "1px" and o["shadow"] != "none"
+              and o["btnBorder"] == "0px" for o in outlines),
+          "theme and language segmented controls have exactly one top-bar border",
+          f"outlines={outlines}")
     # system 态点击顶栏语言快捷按钮：落到明确语言而不是停在 system。
     quick = page.evaluate("""() => {
       IBOM.i18n.toggleLanguage();

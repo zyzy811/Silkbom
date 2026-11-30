@@ -304,10 +304,6 @@ pub fn portrait_color_picker(ui: &mut Ui, id_salt: &'static str, color: &mut Col
                     if let Some(pos) = response.interact_pointer_pos() {
                         hsv.h = slider_value_at(rect, pos.x);
                     }
-                    let steps = crate::widgets::wheel_steps(ui.ctx(), &response);
-                    if steps != 0 {
-                        hsv.h = (hsv.h + steps as f32 * 0.01).rem_euclid(1.0);
-                    }
                     let state = HandleState::from(&response);
                     paint_strip(
                         ui,
@@ -348,12 +344,6 @@ pub fn portrait_color_picker(ui: &mut Ui, id_salt: &'static str, color: &mut Col
                         // 1% 粒度并吸附到百分比固定点，和输入框共用同一换算链。
                         let percent = (slider_value_at(rect, pos.x) * 100.0).round() as u32;
                         hsv.a = percent_to_alpha(percent) as f32 / 255.0;
-                    }
-                    let steps = crate::widgets::wheel_steps(ui.ctx(), &response);
-                    if steps != 0 {
-                        let current = alpha_percent(Color32::from(hsv).to_srgba_unmultiplied()[3]);
-                        let next = (current as i32 + steps).clamp(0, 100) as u32;
-                        hsv.a = percent_to_alpha(next) as f32 / 255.0;
                     }
                     let state = HandleState::from(&response);
                     paint_alpha(ui, rect, &hsv, p.card, p.border, state);

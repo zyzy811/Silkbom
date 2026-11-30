@@ -215,7 +215,7 @@
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/></g></svg>
         </button>
       </div>
-      <div class="button-group hideonprint" role="radiogroup" aria-label="画布显示层">
+      <div class="button-group hideonprint" role="radiogroup" aria-label="PCB布局">
         <button id="fl-btn" class="seg-btn" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeCanvasLayout('F')"
                 data-i18n-title="menu.titleOnlyFront" title="仅顶层">
@@ -261,10 +261,10 @@
             <div class="settings-group-title" data-i18n="menu.group.layers">图层与颜色</div>
             <label class="ant-form-item settings-tree-parent">
               <button type="button" class="ant-tree-switcher ant-tree-switcher_close" onclick="IBOM.bom.toggleSubLayers('basicShapeLayers', this)"
-                      aria-label="展开/收起基础板图子项" aria-controls="basicShapeLayers" aria-expanded="false">
+                      aria-label="展开/收起基础层子项" aria-controls="basicShapeLayers" aria-expanded="false">
                 <svg viewBox="0 0 16 16" width="12" height="12"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M6 3.5L11 8l-5 4.5"/></svg>
               </button>
-              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.group.basicShapes">基础板图</span>
+              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.group.basicShapes">基础层</span>
             </label>
             <div id="basicShapeLayers" class="settings-tree-children settings-tree-collapsed">
               <div id="tracksAndZonesCheckboxes">
@@ -466,31 +466,37 @@
           </div>
           <div class="settings-group">
             <div class="settings-group-title" data-i18n="menu.group.labels">元件文字</div>
-            <label class="ant-form-item ant-form-item-label-row">
+            <label class="ant-form-item settings-slider-stack">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.references">位号</span>
-              <input id="labelRatioRef" type="range" min="0.05" max="0.8" step="0.01" value="0.4" class="ant-slider ant-slider-compact" oninput="IBOM.render.setLabelRatio('Ref', this.value)">
-              <span class="settings-slider-value"><span id="labelRatioRefValue">40</span>%</span>
-              <span class="ant-form-control">
-                <span class="settings-color-swatch-slot" data-vars="--pcb-ref" data-label="位号颜色"></span>
-                <span class="ant-switch"><input id="referencesCheckbox" type="checkbox" checked onchange="IBOM.bom.referencesVisible(this.checked)"><span class="ant-switch-handle"></span></span>
+              <span class="settings-slider-actions">
+                <input id="labelRatioRef" type="range" min="0.05" max="0.8" step="0.01" value="0.4" class="ant-slider ant-slider-compact" oninput="IBOM.render.setLabelRatio('Ref', this.value)">
+                <span class="settings-slider-value"><span id="labelRatioRefValue">40</span>%</span>
+                <span class="ant-form-control">
+                  <span class="settings-color-swatch-slot" data-vars="--pcb-ref" data-label="位号颜色"></span>
+                  <span class="ant-switch"><input id="referencesCheckbox" type="checkbox" checked onchange="IBOM.bom.referencesVisible(this.checked)"><span class="ant-switch-handle"></span></span>
+                </span>
               </span>
             </label>
-            <label class="ant-form-item ant-form-item-label-row">
+            <label class="ant-form-item settings-slider-stack">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.values">规格</span>
-              <input id="labelRatioValue" type="range" min="0.05" max="0.8" step="0.01" value="0.4" class="ant-slider ant-slider-compact" oninput="IBOM.render.setLabelRatio('Value', this.value)">
-              <span class="settings-slider-value"><span id="labelRatioValueValue">40</span>%</span>
-              <span class="ant-form-control">
-                <span class="settings-color-swatch-slot" data-vars="--pcb-value" data-label="规格颜色"></span>
-                <span class="ant-switch"><input id="valuesCheckbox" type="checkbox" onchange="IBOM.bom.valuesVisible(this.checked)"><span class="ant-switch-handle"></span></span>
+              <span class="settings-slider-actions">
+                <input id="labelRatioValue" type="range" min="0.05" max="0.8" step="0.01" value="0.4" class="ant-slider ant-slider-compact" oninput="IBOM.render.setLabelRatio('Value', this.value)">
+                <span class="settings-slider-value"><span id="labelRatioValueValue">40</span>%</span>
+                <span class="ant-form-control">
+                  <span class="settings-color-swatch-slot" data-vars="--pcb-value" data-label="规格颜色"></span>
+                  <span class="ant-switch"><input id="valuesCheckbox" type="checkbox" onchange="IBOM.bom.valuesVisible(this.checked)"><span class="ant-switch-handle"></span></span>
+                </span>
               </span>
             </label>
-            <label class="ant-form-item ant-form-item-label-row" id="padNumbersLabel">
+            <label class="ant-form-item settings-slider-stack" id="padNumbersLabel">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.padNumbers">引脚</span>
-              <input id="labelRatioPad" type="range" min="0.05" max="0.8" step="0.01" value="0.4" class="ant-slider ant-slider-compact" oninput="IBOM.render.setLabelRatio('Pad', this.value)">
-              <span class="settings-slider-value"><span id="labelRatioPadValue">40</span>%</span>
-              <span class="ant-form-control">
-                <span class="settings-color-swatch-slot" data-vars="--pcb-pad-number" data-label="引脚颜色"></span>
-                <span class="ant-switch"><input id="padNumbersCheckbox" type="checkbox" onchange="IBOM.bom.padNumbersVisible(this.checked)"><span class="ant-switch-handle"></span></span>
+              <span class="settings-slider-actions">
+                <input id="labelRatioPad" type="range" min="0.05" max="0.8" step="0.01" value="0.4" class="ant-slider ant-slider-compact" oninput="IBOM.render.setLabelRatio('Pad', this.value)">
+                <span class="settings-slider-value"><span id="labelRatioPadValue">40</span>%</span>
+                <span class="ant-form-control">
+                  <span class="settings-color-swatch-slot" data-vars="--pcb-pad-number" data-label="引脚颜色"></span>
+                  <span class="ant-switch"><input id="padNumbersCheckbox" type="checkbox" onchange="IBOM.bom.padNumbersVisible(this.checked)"><span class="ant-switch-handle"></span></span>
+                </span>
               </span>
             </label>
             <label class="ant-form-item ant-form-item-label-row" id="textStrokeLabel">
@@ -502,12 +508,12 @@
           </div>
           <div class="settings-group">
             <div class="settings-group-title" data-i18n="menu.group.rotation">板图旋转</div>
-            <label class="ant-form-item ant-form-item-slider">
+            <label class="ant-form-item settings-slider-stack">
               <span class="ant-form-label" data-scope="板" data-i18n-scope="menu.scope.board" data-i18n="menu.rotation">板图旋转</span>
-              <div class="settings-slider-row">
+              <span class="settings-slider-actions">
                 <input id="boardRotation" type="range" min="-36" max="36" value="0" class="ant-slider" oninput="IBOM.render.setBoardRotation(this.value)">
                 <span class="settings-slider-value"><span id="rotationDegree">0</span>°</span>
-              </div>
+              </span>
             </label>
             <label class="ant-form-item">
               <span class="ant-form-label" data-scope="板" data-i18n-scope="menu.scope.board" data-i18n="menu.offsetBackRotation">背面补偿旋转</span>
@@ -558,11 +564,11 @@
             <div class="settings-group-title" data-i18n="menu.group.appearance">外观和语言</div>
             <label class="ant-form-item">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.colorTheme" title="界面主题">主题</span>
-              <span id="themeSeg" class="mark-when-segmented" role="radiogroup" aria-label="主题"></span>
+              <span id="themeSeg" class="settings-seg-mount"></span>
             </label>
             <label class="ant-form-item">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.language" title="界面语言">语言</span>
-              <span id="languageSeg" class="mark-when-segmented" role="radiogroup" aria-label="语言"></span>
+              <span id="languageSeg" class="settings-seg-mount"></span>
             </label>
           </div>
           <div class="settings-reset-row">

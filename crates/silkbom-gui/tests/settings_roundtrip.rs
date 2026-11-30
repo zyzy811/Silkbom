@@ -5,8 +5,9 @@ use eframe::Storage;
 use silkbom::format::OutputUnit;
 use silkbom::html::config::HtmlConfig;
 use silkbom_gui::settings::{
-    format_list, parse_list, BomMode, BomView, GuiField, HtmlLanguage, HtmlSection, HtmlTheme,
-    LayerView, LocaleChoice, Pin1Highlight, Settings, SettingsGroup, ThemeChoice,
+    format_list, parse_list, BomMode, BomView, BomViewMode, CanvasDir, GuiField, HtmlLanguage,
+    HtmlSection, HtmlTheme, LayerView, LocaleChoice, Pin1Highlight, Settings, SettingsGroup,
+    ThemeChoice,
 };
 use silkbom_gui::theme::AccentChoice;
 
@@ -65,6 +66,7 @@ fn all_nondefault() -> Settings {
         board_rotation: 180,
         offset_back_rotation: true,
         bom_view: BomView::TopBottom,
+        canvas_dir: CanvasDir::TopBottom,
         layer_view: LayerView::Front,
         bom_mode: BomMode::Grouped,
         bom_split_ratio_pct: 70,
@@ -122,9 +124,14 @@ fn page_groups_are_disjoint_and_complete() {
             .filter(|field| field.group() == SettingsGroup::Html && section.contains(*field))
             .collect();
         assert!(!fields.is_empty(), "{section:?} has no fields");
-        if section == HtmlSection::Appearance {
-            assert_eq!(fields.len(), 20);
-        }
+        let expected = match section {
+            HtmlSection::Appearance => 2,
+            HtmlSection::LayersColors => 11,
+            HtmlSection::ComponentText => 7,
+            HtmlSection::Layout => 7,
+            HtmlSection::Interaction => 9,
+        };
+        assert_eq!(fields.len(), expected, "section field count: {section:?}");
         for field in fields {
             assert!(seen.insert(field), "field in two HTML sections: {field:?}");
         }
@@ -326,4 +333,35 @@ fn rotation_range_matches_html_slider() {
         36,
         "GUI range must match HTML -36..36 steps"
     );
+}
+
+/// 视图组成 + 方向必须组合出 HTML 的五态 `bomlayout`，且仅 BOM 忽略方向。
+#[test]
+fn bom_view_mode_and_dir_compose_html_layout() {
+    assert_eq!(
+        BomView::from_mode_dir(BomViewMode::BomOnly, CanvasDir::TopBottom),
+        BomView::BomOnly
+    );
+    assert_eq!(
+        BomView::from_mode_dir(BomViewMode::BomCanvas, CanvasDir::LeftRight),
+        BomView::LeftRight
+    );
+    assert_eq!(
+        BomView::from_mode_dir(BomViewMode::BomCanvas, CanvasDir::TopBottom),
+        BomView::TopBottom
+    );
+    assert_eq!(
+        BomView::from_mode_dir(BomViewMode::CanvasOnly, CanvasDir::LeftRight),
+        BomView::CanvasOnlyLr
+    );
+    assert_eq!(
+        BomView::from_mode_dir(BomViewMode::CanvasOnly, CanvasDir::TopBottom),
+        BomView::CanvasOnlyTb
+    );
+    for view in BomView::ALL {
+        assert_eq!(
+            BomView::from_mode_dir(view.view_mode(), view.dir().unwrap_or_default()),
+            view
+        );
+    }
 }

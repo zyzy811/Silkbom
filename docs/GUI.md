@@ -7,7 +7,7 @@
 三入口：「首页 → HTML 参数 → 设置」。
 
 - **首页**：转换卡（`.brd` 队列 + 居中 160px 动作槽）、转换选项、日志。入列时 `probe::inspect` 只读 1 KiB 头部，队列行显示文件名/类型/版本/单位（未知显示「未知」）、状态徽标和进度；成功态可打开 HTML/目录，运行中禁止移除。空闲只有「开始转换」，运行改为「停止转换」，互斥态不渲染禁用按钮。
-- **HTML 参数**：外观与图层（21）/ 布局与旋转（7）/ 交互与字段（8）三组，单列写入 `HtmlConfig`，共 36 项；板旋转 -180°~180°、5° 步进，存储键 `board_rotation_degrees`。主题与语言均为三态 Segmented：主题 `system`/`light`/`dark`（`system` 跟随系统亮暗），语言 `system`/`zh-CN`/`en`（`system` 跟随浏览器语言）。外观卡片内的 15 个图层开关用可折叠树组件分组（焊盘 / 装配层 / 丝印层 / 元件文字 / 走线与覆铜），主题、语言与标签比例仍平铺。`kicad_text_formatting`/`source_sha16`/`ibom_version` 不暴露。
+- **HTML 参数**：外观和语言（2）/ 图层与颜色（11）/ 元件文字（7）/ 布局与旋转（7）/ 交互与字段（9）五组，单列写入 `HtmlConfig`，共 36 项。主题与语言为三态：`system`/`light`/`dark`、`system`/`zh-CN`/`en`。「画布显示层」改名「PCB布局」，「画布分栏比例」改名「PCB分栏比例」。图层与颜色内三棵默认收起的树：基础层（焊盘、走线、铜皮、DNP 外框）、装配层、丝印层；装配层与丝印层的总开关放在父节点标题行，子项只留分项开关。点击高亮元件与第一引脚高亮归入交互与字段，前者是开关、后者是三态下拉，不再有高亮层树。元件文字为独立分组，位号 / 规格 / 引脚三行各含「大小 + 显隐 + 恢复默认」，文字描边单独一行。BOM 布局拆为视图组成（仅 BOM / BOM+PCB / 仅 PCB）与排布方向（左右 / 上下）两个选择：仅 BOM 时方向禁用；BOM+PCB 时方向决定 BOM 与 PCB 的相对位置；仅 PCB 时方向决定顶层与底层的相对位置。所有滑块不再响应鼠标滚轮，仅可拖拽 / 键盘调整。`kicad_text_formatting`/`source_sha16`/`ibom_version` 不暴露。
 - **设置**：主题、语言、主题色、配置目录、关于，固定在左导航底部。
 
 原则：主线优先（首页仅「开始转换」实心）、渐进披露、状态可见（徽标 + 行内进度 + 底栏统计）。少于 8 页用平面结构，工作流命令放内容画布。
@@ -31,7 +31,7 @@
 
 ## 核心适配与验证
 
-`core/runner.rs` 用 `Pipeline::new(&sink, cancel)` + `board_to_html()` 走 Parse→Project→Render；`Event::Started/Warning` 驱动阶段与日志，终态经 `Notice` 投递 `Toast`。覆盖/重复转换/关窗确认用 `elegance::Modal`。管道只接收 `OutputUnit`，元信息由 `probe` 产生。
+`core/runner.rs` 用 `Pipeline::new(&sink, cancel)` + `board_to_html()` 走 Parse→Project→Render；`Event::Started/Warning` 驱动阶段与日志，终态经 `Notice` 投递 `Toast`。覆盖/重复转换/关窗确认用 `elegance::Modal`。`src/panic.rs` 安装全局 hook 捕获 panic 文本，`main.rs` 的 `GuardedApp` 包住 eframe `logic`/`ui`/`save`，异常时弹 `runtime-panic` 模态展示消息与源码位置（可关闭或退出）；启动失败用原生消息框兜底。管道只接收 `OutputUnit`，元信息由 `probe` 产生。
 
 ```bash
 bash build.sh --test-gui   # GUI 测试 + CLI parity + rustfmt（注入 debug CLI）

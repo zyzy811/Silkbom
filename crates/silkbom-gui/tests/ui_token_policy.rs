@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use silkbom_gui::settings::{GuiField, HtmlSection};
+
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("read src dir") {
         let path = entry.expect("dir entry").path();
@@ -223,24 +225,87 @@ fn rotation_slider_uses_centered_row_slot() {
 }
 
 #[test]
-fn slider_wheel_keeps_intent_delay_and_consumes_every_delta() {
+fn sliders_do_not_change_values_on_mouse_wheel() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let widgets = fs::read_to_string(root.join("src/widgets.rs")).expect("widgets source");
+    for rel in ["src/app.rs", "src/color_picker.rs"] {
+        let source = fs::read_to_string(root.join(rel)).expect(rel);
+        assert!(
+            !source.contains("wheel_steps("),
+            "{rel} must not wire mouse wheel to slider values"
+        );
+    }
+}
+
+#[test]
+fn layer_master_switches_live_in_parent_headers() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app = fs::read_to_string(root.join("src/app.rs")).expect("app source");
     assert!(
-        widgets.contains("WHEEL_HOVER_DELAY"),
-        "hover intent gate must stay; scrolling past a slider must not change it"
+        app.contains("CollapsingState::load_with_default_open"),
+        "fabrication/silkscreen parents need a custom header with a master switch"
     );
     assert!(
-        widgets.contains("accumulate_steps(state.accum, delta)"),
-        "sub-step wheel deltas must accumulate across frames"
+        app.contains("fn master_layer_tree_ui(")
+            && app.contains("GuiField::HtmlShowFabrication,")
+            && app.contains("GuiField::HtmlShowSilkscreen,"),
+        "both master switches must be wired to the parent header"
     );
-    let start = widgets
-        .find("pub fn wheel_steps")
-        .expect("wheel_steps exists");
-    let body = &widgets[start..start + 1600];
     assert!(
-        body.contains("input.smooth_scroll_delta.y = 0.0"),
-        "once armed, wheel must be consumed even when it is below one step"
+        !app.contains("layer_switch_ui(GuiField::HtmlShowFabrication")
+            && !app.contains("layer_switch_ui(GuiField::HtmlShowSilkscreen"),
+        "master switches must not be repeated as child rows"
+    );
+}
+
+#[test]
+fn highlight_interactions_are_flat_rows_in_the_interaction_section() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app = fs::read_to_string(root.join("src/app.rs")).expect("app source");
+    assert!(
+        !app.contains("html-layer-highlight") && !app.contains("settings.tree.highlight"),
+        "the highlight layer tree must be removed"
+    );
+    assert!(
+        app.contains("&mut self.settings.highlight_pin1")
+            && app.contains("Pin1Highlight::ALL.map(|c| (c, c.label()))"),
+        "pin 1 highlight is an enum and needs an inline select"
+    );
+    assert!(
+        app.contains(
+            "GuiField::HtmlHighlightRowOnClick => &mut self.settings.highlight_row_on_click"
+        ),
+        "click highlight is a bool switch mapped in bool_field_mut"
+    );
+    for field in [
+        GuiField::HtmlHighlightPin1,
+        GuiField::HtmlHighlightRowOnClick,
+    ] {
+        assert!(HtmlSection::Interaction.contains(field));
+        assert!(!HtmlSection::LayersColors.contains(field));
+    }
+}
+
+#[test]
+fn global_panic_reports_through_a_gui_modal() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let main = fs::read_to_string(root.join("src/main.rs")).expect("main source");
+    let panic_mod = fs::read_to_string(root.join("src/panic.rs")).expect("panic source");
+    assert!(
+        main.contains("gui_panic::install()"),
+        "hook must be installed before the event loop"
+    );
+    assert!(
+        main.contains("gui_panic::catch(|| self.inner.ui(ui, frame))")
+            && main.contains("gui_panic::catch(|| self.inner.logic(ctx, frame))"),
+        "eframe callbacks must be guarded against unwind"
+    );
+    assert!(
+        main.contains("Modal::new(\"runtime-panic\"") && main.contains("app.panic_heading"),
+        "panic details must be shown in a modal"
+    );
+    assert!(
+        panic_mod.contains("panic::set_hook") && panic_mod.contains("pub fn take()"),
+        "global hook must capture and hand off panic text"
     );
 }
 

@@ -197,7 +197,9 @@
   /* 深浅统一语义：选中底 = 主题选中色，选中字 = 主题蓝；浅色 #1677ff 在
    * #e6f4ff 上仅 3.66:1，故取更深的 --ui-accent-active（5.5:1，AA 达标）。 */
   --seg-thumb-bg: var(--ui-bg-option-selected);
+  --seg-thumb-hover-bg: #d6e8ff;            /* 已选中项悬停：thumb 略加深 */
   --seg-active-color: var(--ui-accent-active);
+  --seg-active-hover-color: #003f9e;        /* 悬停时进一步拉开未选中文字 */
   --seg-hover-bg: rgba(0, 0, 0, 0.06);      /* itemHoverBg = colorFillSecondary */
   --seg-active-bg: rgba(0, 0, 0, 0.15);     /* itemActiveBg = colorFill */
   --seg-thumb-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05),
@@ -307,10 +309,12 @@ body {
   --ui-bg-layout: #000;                    /* Ant 深色 colorBgLayout */
   --seg-bg: var(--ui-bg-layout);            /* trackBg（colorBgLayout） */
   --seg-border: var(--ui-border);           /* 同 var() 求值坑，深色需重声明 */
-  /* 与浅色同一语义：主题选中底 + 主题蓝字；深色主色本身已达 AA（4.85:1）。
-   * Ant 默认 #1f1f1f 压在 #000 track 上几乎不可见，故走主色而非 elevated。 */
-  --seg-thumb-bg: var(--ui-bg-option-selected);
-  --seg-active-color: var(--ui-accent);
+  /* 深色下原「主色半透明底 + 主色字」对比不足：改为更实的主色底 + 近白字，
+   * 选中项一眼可辨；悬停再提亮一档，未选中项仍走 Ant colorFillSecondary。 */
+  --seg-thumb-bg: #163a73;
+  --seg-thumb-hover-bg: #1f4f96;
+  --seg-active-color: #e6f4ff;
+  --seg-active-hover-color: #ffffff;
   --seg-hover-bg: rgba(255, 255, 255, 0.12);/* Ant colorFillSecondary */
   --seg-active-bg: rgba(255, 255, 255, 0.18);/* Ant colorFill */
   --seg-thumb-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
@@ -2171,40 +2175,54 @@ mark.highlight {
   padding: var(--space-3);
 }
 
-/* Segmented 分段控件（Ant Segmented 风格）：视图布局组内的 BOM 模式/
- * 画布层/布局三组单选按钮，用主色表达选中态。 */
+/* Segmented 全局基样式（Ant Segmented）：顶栏 / 设置抽屉 / 兼容容器共用。
+ * 尺寸、边框、底色、thumb 都只在这里定义一次；上下文类只补布局差异，
+ * 不再各自复制一套视觉规则（避免高度漂移与内外双层边框）。 */
+.button-group,
+.mark-when-segmented,
 .bom-mode-segmented {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 1px;                        /* 1px 边框 + 1px padding = Ant trackPadding 2px */
+  background: var(--seg-bg);
+  border: 1px solid var(--seg-border);
+  border-radius: var(--radius-md);
+  vertical-align: middle;
+}
+
+/* 兼容容器：当前模板未使用，保留同款基样式 + 全宽布局。 */
+.bom-mode-segmented {
   display: flex;
   width: 100%;
   margin-top: var(--space-2);
-  background: var(--ui-bg-input);
-  border-radius: var(--radius-lg);
-  padding: 2px;
-  box-sizing: border-box;
   gap: 2px;
 }
 
-/* Segmented item（Ant itemColor → itemHoverColor / itemSelectedColor）：
- * 选中态的「白底 thumb」由组内的 .seg-thumb 统一绘制并滑动，按钮自身
- * 不再画背景，避免切换时出现两个重叠的选中底。 */
-.seg-btn {
+/* Segmented item 全局基样式（Ant itemColor → itemHoverColor / itemSelectedColor）：
+ * 选中态的 thumb 由组内的 .seg-thumb 统一绘制并滑动，按钮自身不画背景。
+ * 28px 按钮 + 上下各 1px（padding + border）= 32px 组高。 */
+.button-group .seg-btn,
+.mark-when-segmented .seg-btn,
+.bom-mode-segmented .seg-btn {
   position: relative;
   z-index: 1;
-  flex: 1;
-  height: 28px;
+  flex: none;
+  height: calc(var(--control-h-md) - 4px);
+  padding: 0 10px;
   border: none;
-  border-color: transparent;  /* Ant Segmented item 无边框，计算值不随文字色变 */
+  border-color: transparent;          /* 简写 border:none 会重置色为 currentColor */
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ui-text-secondary);
   font-size: var(--font-size-xs);
   font-weight: 400;
+  line-height: 1;
   cursor: pointer;
-  padding: 0 var(--space-2);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   transition: background-color var(--motion-mid), color var(--motion-mid);
 }
 
@@ -2222,6 +2240,12 @@ mark.highlight {
   background: transparent;
   color: var(--seg-active-color);
   box-shadow: none;
+}
+
+/* 已选中项也提供悬停反馈：叠在 thumb 上加深底色并提亮文字；禁用项不参与。 */
+.seg-btn.seg-active:not(:disabled):hover {
+  background: var(--seg-thumb-hover-bg);
+  color: var(--seg-active-hover-color);
 }
 
 /* 滑动 thumb：Ant Segmented 的 -thumb-motion 使用 transform + width 缓动。 */
@@ -2249,41 +2273,10 @@ mark.highlight {
   transition: none;
 }
 
-/* 顶栏分段组（画布层 / 视图组成 / 排列方向 / BOM 行模式）：Ant Segmented 复刻。
- * 对齐 Ant Design 5 Segmented：浅灰圆角容器 + 内衬白底 thumb 浮动选中态
- * （非主色实色填充）。选中项 = 白底 + 阴影 + 主色文字，未选中 = 次色文字。 */
+/* 顶栏上下文：只留外边距、消除 inline 空白与图标尺寸；视觉全走全局基样式。 */
 .button-group {
-  position: relative;                  /* 滑动 thumb 的定位基准 */
-  display: inline-flex;
-  align-items: center;
   margin: 0.4rem 0.4rem 0.4rem 0;
-  padding: 1px;                        /* 1px 边框 + 1px padding = Ant trackPadding 2px */
-  box-sizing: border-box;
-  vertical-align: middle;
   font-size: 0; /* 消除按钮间 inline 空白 */
-  background: var(--seg-bg);           /* colorBgLayout 浅灰 */
-  border: 1px solid var(--seg-border); /* 借 Ant colorBorder 补分组轮廓 */
-  border-radius: var(--radius-md);     /* Segmented 6px（Ant borderRadius） */
-}
-
-/* 组内按钮：无边框透明，独立圆角（thumb 形态），统一 32px 高。 */
-.button-group .seg-btn {
-  flex: none;
-  height: calc(var(--control-h-md) - 4px);
-  padding: 0 10px;
-  border: none;
-  border-color: transparent;          /* 简写 border:none 会重置色为 currentColor */
-  border-radius: var(--radius-sm);     /* Ant borderRadiusSM 4px */
-  background: transparent;
-  color: var(--ui-text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: visible;
-  text-overflow: clip;
-  transition: background-color var(--motion-mid), color var(--motion-mid);
 }
 
 /* 图标分段按钮（视图/方向组）：固定宽高，图标居中。 */
@@ -2296,20 +2289,14 @@ mark.highlight {
   padding: 0;
 }
 
-/* 选中态：文字走 --seg-active-color，底色/阴影由 .seg-thumb 承担。 */
-.button-group .seg-btn.seg-active,
-.button-group .seg-icon.seg-active {
-  color: var(--seg-active-color);
-}
-
 /* 禁用态：仅 BOM 时方向组不可用，半透明 + 禁止点击。 */
-.button-group .seg-btn:disabled {
+.seg-btn:disabled {
   opacity: var(--ui-disabled-opacity);
   cursor: not-allowed;
   color: var(--ui-text-secondary);
   background: transparent;
 }
-.button-group .seg-btn:disabled:hover {
+.seg-btn:disabled:hover {
   color: var(--ui-text-secondary);
   background: transparent;
 }
@@ -2352,37 +2339,17 @@ mark.highlight {
   cursor: pointer;
 }
 
-/* 设置抽屉内的 Segmented 单选组合（勾选后标记为 / 高亮第一引脚）。
- * 视觉与顶栏 .button-group 统一：浅灰圆角容器 + 内衬白底 thumb 浮动选中态
- * （Ant Design 5 Segmented 风格），仅尺寸缩到 --control-h-sm（24px）。 */
+/* 设置抽屉上下文（主题 / 语言 / 高亮第一引脚）：视觉全走全局基样式，
+ * 这里只保证选项不换行；挂载点 .settings-seg-mount 不复用分段控件 class。 */
 .mark-when-segmented {
-  position: relative;                  /* 滑动 thumb 的定位基准 */
+  flex-wrap: nowrap;
+}
+
+/* 主题/语言容器只做挂载点：JS 在内部创建唯一的 .mark-when-segmented，
+ * 挂载点自身不能再带同款 class，否则容器内外各画一圈边框。 */
+.settings-seg-mount {
   display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 1px;
-  box-sizing: border-box;
-  background: var(--seg-bg);           /* colorBgLayout 浅灰 */
-  border: 1px solid var(--seg-border); /* 与顶栏分段组同一轮廓 */
-  border-radius: var(--radius-md);     /* Segmented 6px（Ant borderRadius） */
-}
-.mark-when-segmented .seg-btn {
-  flex: none;
-  height: calc(var(--control-h-sm) - 4px);  /* 20px，容器 24px 减 2*2px 内衬 */
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--radius-sm);     /* Ant borderRadiusSM 4px */
-  background: transparent;
-  color: var(--ui-text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--motion-mid), color var(--motion-mid);
-}
-.mark-when-segmented .seg-btn.seg-active {
-  color: var(--seg-active-color);
+  vertical-align: middle;
 }
 
 .topmostdiv {
@@ -2901,10 +2868,30 @@ a {
   line-height: 1.4;
 }
 
-/* 滑动条项：label 固定宽度，让「大小 / 文字透明度 / 板图旋转」三个滑块
- * 轨道起点对齐（统一宽度）。中文 5 字「文字透明度」即最宽，英文换行兜底。 */
-.ant-form-item-slider .ant-form-label {
-  flex: 0 0 88px;
+/* 带滑块的行统一两行：标题一行、操作（滑块 + 数值 + 色块/开关）一行。
+ * 用于位号 / 规格 / 引脚比例与板图旋转，避免窄抽屉里标签与滑块互相挤压。 */
+.settings-slider-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 0;
+}
+.settings-slider-stack .ant-form-label {
+  flex: none;
+  width: 100%;
+}
+.settings-slider-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+.settings-slider-actions .ant-slider {
+  flex: 1 1 0%;
+  min-width: 40px;
+}
+.settings-slider-actions .settings-slider-value {
+  min-width: 36px;
 }
 
 /* 竖排变体：label 在上、控件在下（slider / input / radio 组 / 颜色列） */
@@ -2927,12 +2914,6 @@ a {
   display: inline-flex;
   flex: 0 0 auto;
   margin-left: auto;
-}
-.settings-segmented-row .mark-when-segmented {
-  flex-wrap: nowrap;
-}
-.settings-segmented-row .mark-when-segmented .seg-btn {
-  padding: 0 8px;
 }
 
 .ant-form-control {
@@ -3086,6 +3067,7 @@ a {
   flex: none;
 }
 /* 文字标签行：名称 + 紧凑滑块 + 百分比 + 色块 + 开关。 */
+/* 单行文字开关项（当前仅「文字描边」使用）；带滑块的行走 .settings-slider-stack。 */
 .ant-form-item-label-row {
   gap: 8px;
   flex-wrap: nowrap;
@@ -3095,15 +3077,6 @@ a {
   flex: 0 0 52px;
   white-space: nowrap;
   font-size: var(--font-size-sm);
-}
-.ant-form-item-label-row .ant-slider-compact {
-  flex: 1 1 0%;
-  min-width: 40px;
-}
-.ant-form-item-label-row .settings-slider-value {
-  flex: none;
-  min-width: 32px;
-  font-size: var(--font-size-xs);
 }
 .settings-inline-color-row {
   display: flex;
@@ -3197,12 +3170,6 @@ a {
  * 因原生 range 无法跨浏览器画"填充段"，这里把轨道做成纯背景 + 一个
  * progress 子元素（.ant-slider-track），JS 更新其 width%。
  * ------------------------------------------------------------------------ */
-.settings-slider-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-}
 .settings-slider-value {
   flex: none;
   min-width: 48px;          /* 统一值区宽度：容纳最宽 "-180°"（4 字符），

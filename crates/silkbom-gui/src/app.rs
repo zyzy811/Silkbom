@@ -29,9 +29,9 @@ use silkbom::probe::{inspect, BoardFormat, BrdInspection};
 use crate::core::{format_elapsed, ConvertOptions, JobId, JobState, LogRecord, Runner, UiMessage};
 use crate::i18n::tr;
 use crate::settings::{
-    format_list, parse_list, BomMode, BomView, GuiField, HtmlLanguage, HtmlSection, HtmlTheme,
-    LayerView, LocaleChoice, Pin1Highlight, Settings, SettingsGroup, ThemeChoice,
-    BOARD_ROTATION_MAX_DEG, BOARD_ROTATION_STEP_DEG,
+    format_list, parse_list, BomMode, BomView, BomViewMode, CanvasDir, GuiField, HtmlLanguage,
+    HtmlSection, HtmlTheme, LayerView, LocaleChoice, Pin1Highlight, Settings, SettingsGroup,
+    ThemeChoice, BOARD_ROTATION_MAX_DEG, BOARD_ROTATION_STEP_DEG,
 };
 use crate::theme::{
     current, icon, AccentChoice, EMPTY_STATE_ICON_SIZE, FIELD_APPLY_SLOT, FIELD_CONTROL_MAX_WIDTH,
@@ -51,6 +51,14 @@ const LOG_HISTORY_CAP: usize = 5000;
 const LOG_RENDER_LIMIT: usize = 200;
 const CANCEL_DEBOUNCE: Duration = Duration::from_millis(500);
 const REPAINT_INTERVAL: Duration = Duration::from_millis(100);
+
+/// HTML 参数页中哪些分组用树 / 行式控件，而不是逐字段平铺。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HtmlTreeKind {
+    None,
+    Layers,
+    ComponentText,
+}
 
 /// 单位下拉文案，与 CLI 的 `--unit auto|mm|mil` 一致。
 fn unit_label(unit: OutputUnit) -> String {
@@ -531,19 +539,35 @@ impl SilkbomApp {
                 .into_iter()
                 .filter(|field| field.group() == group),
             ui,
-            false,
+            HtmlTreeKind::None,
         );
     }
 
     /// HTML 参数页的分组卡片。
     pub fn html_fields_ui(&mut self, section: HtmlSection, ui: &mut Ui) {
-        let tree = section == HtmlSection::Appearance;
-        let fields = GuiField::ALL.into_iter().filter(move |field| {
-            field.group() == SettingsGroup::Html
-                && section.contains(*field)
-                && !(tree && field.is_layer_tree_field())
-        });
-        self.render_fields(&section.label(), fields, ui, tree);
+        let tree_kind = match section {
+            HtmlSection::LayersColors => HtmlTreeKind::Layers,
+            HtmlSection::ComponentText => HtmlTreeKind::ComponentText,
+            _ => HtmlTreeKind::None,
+        };
+        let fields = GuiField::ALL
+            .into_iter()
+            .filter(move |field| field.group() == SettingsGroup::Html && section.contains(*field));
+        self.render_fields(&section.label(), fields, ui, tree_kind);
+    }
+
+    /// 视图组成：按最近方向回写五态 `bom_view`；仅 BOM 时保留方向供切回。
+    fn set_bom_view_mode(&mut self, mode: BomViewMode) {
+        self.settings.bom_view = BomView::from_mode_dir(mode, self.settings.canvas_dir);
+    }
+
+    /// 排布方向：仅 BOM 时只记录方向，其余按当前视图组成回写五态值。
+    fn set_canvas_dir(&mut self, dir: CanvasDir) {
+        self.settings.canvas_dir = dir;
+        let mode = self.settings.bom_view.view_mode();
+        if mode != BomViewMode::BomOnly {
+            self.settings.bom_view = BomView::from_mode_dir(mode, dir);
+        }
     }
 
     fn render_fields(
@@ -551,7 +575,7 @@ impl SilkbomApp {
         heading: &str,
         fields: impl Iterator<Item = GuiField>,
         ui: &mut Ui,
-        layer_tree: bool,
+        tree_kind: HtmlTreeKind,
     ) {
         let running = self.is_running();
         // 列表字段先编辑副本，点“应用”才写回 Settings；运行期快照不受影响。
@@ -580,17 +604,12 @@ impl SilkbomApp {
                         .max_rect(slider_rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
-                let response = slider_ui.add(
+                slider_ui.add(
                     elegance::Slider::new(&mut self.settings.$member, ($min)..=($max))
                         .desired_width(slot.width())
                         .step(1.0)
                         .suffix("%"),
                 );
-                let steps = crate::widgets::wheel_steps($ui.ctx(), &response);
-                if steps != 0 {
-                    let next = self.settings.$member + steps;
-                    self.settings.$member = next.clamp($min, $max);
-                }
             }};
         }
 
@@ -605,7 +624,11 @@ impl SilkbomApp {
                 if running {
                     ui.disable();
                 }
-                for field in fields {
+                for field in fields.filter(|field| match tree_kind {
+                    HtmlTreeKind::Layers => !field.is_layer_tree_field(),
+                    HtmlTreeKind::ComponentText => !field.is_component_text_field(),
+                    HtmlTreeKind::None => true,
+                }) {
                     ui.horizontal(|ui| {
                         ui.take_available_width();
                         // 字段标签降为常规字重，让 16px 卡片标题成为唯一加粗层级。
@@ -841,7 +864,7 @@ impl SilkbomApp {
                                                 .max_rect(slider_rect)
                                                 .layout(Layout::left_to_right(Align::Center)),
                                         );
-                                        let response = slider_ui.add(
+                                        slider_ui.add(
                                             elegance::Slider::new(
                                                 &mut self.settings.board_rotation,
                                                 -BOARD_ROTATION_MAX_DEG..=BOARD_ROTATION_MAX_DEG,
@@ -850,16 +873,6 @@ impl SilkbomApp {
                                             .step(BOARD_ROTATION_STEP_DEG as f64)
                                             .suffix("°"),
                                         );
-                                        let steps =
-                                            crate::widgets::wheel_steps(ui.ctx(), &response);
-                                        if steps != 0 {
-                                            let next = self.settings.board_rotation
-                                                + steps * BOARD_ROTATION_STEP_DEG;
-                                            self.settings.board_rotation = next.clamp(
-                                                -BOARD_ROTATION_MAX_DEG,
-                                                BOARD_ROTATION_MAX_DEG,
-                                            );
-                                        }
                                     }
                                     GuiField::HtmlOffsetBackRotation => {
                                         ui.add(
@@ -899,12 +912,34 @@ impl SilkbomApp {
                                         );
                                     }
                                     GuiField::HtmlBomView => {
+                                        // 对齐 HTML 顶栏：视图组成与排布方向是两个独立选择。
+                                        let mut mode = self.settings.bom_view.view_mode();
                                         inline_select(
                                             ui,
-                                            field.key(),
-                                            &mut self.settings.bom_view,
-                                            BomView::ALL.map(|c| (c, c.label())),
+                                            "html-bom-view-mode",
+                                            &mut mode,
+                                            BomViewMode::ALL.map(|c| (c, c.label())),
                                         );
+                                        if mode != self.settings.bom_view.view_mode() {
+                                            self.set_bom_view_mode(mode);
+                                        }
+                                        ui.add_space(SPACE_2);
+                                        let mut dir = self.settings.canvas_dir;
+                                        ui.scope(|ui| {
+                                            // 仅 BOM 时无画布可排，方向组与 HTML 一样禁用。
+                                            if mode == BomViewMode::BomOnly {
+                                                ui.disable();
+                                            }
+                                            inline_select(
+                                                ui,
+                                                "html-bom-view-dir",
+                                                &mut dir,
+                                                CanvasDir::ALL.map(|c| (c, c.label())),
+                                            );
+                                        });
+                                        if dir != self.settings.canvas_dir {
+                                            self.set_canvas_dir(dir);
+                                        }
                                     }
                                     GuiField::HtmlLayerView => {
                                         inline_select(
@@ -1020,62 +1055,190 @@ impl SilkbomApp {
                         }
                     });
                 }
-                if layer_tree {
-                    ui.add_space(SPACE_1);
-                    self.render_layer_tree(ui);
+                match tree_kind {
+                    HtmlTreeKind::Layers => {
+                        ui.add_space(SPACE_1);
+                        self.render_layer_tree(ui);
+                    }
+                    HtmlTreeKind::ComponentText => {
+                        ui.add_space(SPACE_1);
+                        self.render_component_text(ui);
+                    }
+                    HtmlTreeKind::None => {}
                 }
             });
         self.fields_draft = fields_draft;
         self.checkboxes_draft = checkboxes_draft;
     }
 
-    /// 外观卡片里的图层树。用 egui 原生 CollapsingHeader 表达父子关系，
-    /// 只消费图层开关字段；主题、语言与比例仍由 render_fields 平铺渲染。
+    /// 「图层与颜色」分组的三棵树：基础层 / 装配层 / 丝印层。
+    /// 三棵树默认收起；焊盘与走线、铜皮、DNP 外框同属基础层。
     fn render_layer_tree(&mut self, ui: &mut Ui) {
-        egui::CollapsingHeader::new(tr("settings.tree.layers"))
-            .id_salt("html-layer-tree")
-            .default_open(true)
+        egui::CollapsingHeader::new(tr("settings.tree.basic"))
+            .id_salt("html-layer-basic")
+            .default_open(false)
             .show(ui, |ui| {
                 self.layer_switch_ui(GuiField::HtmlShowPads, ui, 1);
-
-                egui::CollapsingHeader::new(tr("settings.tree.fabrication"))
-                    .id_salt("html-layer-fabrication")
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        self.layer_switch_ui(GuiField::HtmlShowFabrication, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlFabricationTextVisible, ui, 3);
-                        self.layer_switch_ui(GuiField::HtmlFabricationEdgeVisible, ui, 3);
-                        self.layer_switch_ui(GuiField::HtmlFabricationGraphicsVisible, ui, 3);
-                    });
-
-                egui::CollapsingHeader::new(tr("settings.tree.silkscreen"))
-                    .id_salt("html-layer-silkscreen")
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        self.layer_switch_ui(GuiField::HtmlShowSilkscreen, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlSilkTextVisible, ui, 3);
-                        self.layer_switch_ui(GuiField::HtmlSilkGraphicsVisible, ui, 3);
-                    });
-
-                egui::CollapsingHeader::new(tr("settings.tree.component_text"))
-                    .id_salt("html-layer-component-text")
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        self.layer_switch_ui(GuiField::HtmlReferencesVisible, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlValuesVisible, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlPadNumbersVisible, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlTextStroke, ui, 2);
-                    });
-
-                egui::CollapsingHeader::new(tr("settings.tree.tracks_zones"))
-                    .id_salt("html-layer-tracks-zones")
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        self.layer_switch_ui(GuiField::HtmlTracksVisible, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlZonesVisible, ui, 2);
-                        self.layer_switch_ui(GuiField::HtmlDnpOutline, ui, 2);
-                    });
+                self.layer_switch_ui(GuiField::HtmlTracksVisible, ui, 1);
+                self.layer_switch_ui(GuiField::HtmlZonesVisible, ui, 1);
+                self.layer_switch_ui(GuiField::HtmlDnpOutline, ui, 1);
             });
+
+        self.master_layer_tree_ui(
+            ui,
+            "html-layer-fabrication",
+            tr("settings.tree.fabrication"),
+            GuiField::HtmlShowFabrication,
+            |app, ui| {
+                app.layer_switch_ui(GuiField::HtmlFabricationTextVisible, ui, 0);
+                app.layer_switch_ui(GuiField::HtmlFabricationEdgeVisible, ui, 0);
+                app.layer_switch_ui(GuiField::HtmlFabricationGraphicsVisible, ui, 0);
+            },
+        );
+
+        self.master_layer_tree_ui(
+            ui,
+            "html-layer-silkscreen",
+            tr("settings.tree.silkscreen"),
+            GuiField::HtmlShowSilkscreen,
+            |app, ui| {
+                app.layer_switch_ui(GuiField::HtmlSilkTextVisible, ui, 0);
+                app.layer_switch_ui(GuiField::HtmlSilkGraphicsVisible, ui, 0);
+            },
+        );
+    }
+
+    /// 装配层 / 丝印层：总开关放在父节点标题行，与 HTML 设置侧栏一致。
+    /// 子项只保留各自的分项开关；折叠状态由 egui 持久化。
+    fn master_layer_tree_ui(
+        &mut self,
+        ui: &mut Ui,
+        id_salt: &str,
+        label: String,
+        master: GuiField,
+        children: impl FnOnce(&mut Self, &mut Ui),
+    ) {
+        let id = ui.make_persistent_id(id_salt);
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
+            .show_header(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.take_available_width();
+                    let label_width = (FIELD_LABEL_WIDTH - ui.spacing().indent).max(80.0);
+                    left_sized(
+                        ui,
+                        Vec2::new(label_width, FIELD_ROW_HEIGHT),
+                        egui::Label::new(label).truncate(),
+                    );
+                    ui.add_space(SPACE_2);
+                    let control_width = ui.available_width().clamp(80.0, FIELD_CONTROL_MAX_WIDTH);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(control_width, FIELD_ROW_HEIGHT),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.take_available_width();
+                            let target = self.bool_field_mut(master);
+                            ui.add(elegance::Switch::new(target, tr("common.enable")).hide_label());
+                        },
+                    );
+                });
+            })
+            .body(|ui| children(self, ui));
+    }
+
+    /// 「元件文字」分组：位号 / 规格 / 引脚 / 文字描边四行，不套折叠树。
+    fn render_component_text(&mut self, ui: &mut Ui) {
+        self.text_label_row_ui(
+            GuiField::HtmlReferencesVisible,
+            GuiField::HtmlLabelRatioRef,
+            ui,
+        );
+        self.text_label_row_ui(
+            GuiField::HtmlValuesVisible,
+            GuiField::HtmlLabelRatioValue,
+            ui,
+        );
+        self.text_label_row_ui(
+            GuiField::HtmlPadNumbersVisible,
+            GuiField::HtmlLabelRatioPad,
+            ui,
+        );
+        self.layer_switch_ui(GuiField::HtmlTextStroke, ui, 0);
+    }
+
+    /// 位号 / 规格 / 引脚行：左侧字段标签，右侧「比例 → 显隐 → 恢复默认」。
+    /// 三个控件各占独立宽度，避免滑块与开关重叠。
+    fn text_label_row_ui(&mut self, toggle: GuiField, ratio: GuiField, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.take_available_width();
+            left_sized(
+                ui,
+                Vec2::new(FIELD_LABEL_WIDTH, FIELD_ROW_HEIGHT),
+                egui::Label::new(toggle.label()).truncate(),
+            );
+            ui.add_space(SPACE_2);
+            let reset_reserve = if ratio.shows_reset() {
+                FIELD_RESET_BUTTON_WIDTH + SPACE_2
+            } else {
+                0.0
+            };
+            let control_width =
+                (ui.available_width() - reset_reserve).clamp(120.0, FIELD_CONTROL_MAX_WIDTH);
+            let switch_width = (FIELD_APPLY_SLOT - SPACE_2).min(control_width * 0.3);
+            let slider_width = control_width - switch_width - SPACE_2;
+
+            ui.allocate_ui_with_layout(
+                Vec2::new(slider_width, FIELD_ROW_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.take_available_width();
+                    self.label_ratio_slider_ui(ratio, slider_width, ui);
+                },
+            );
+            ui.add_space(SPACE_2);
+            ui.allocate_ui_with_layout(
+                Vec2::new(switch_width, FIELD_ROW_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    let target = self.bool_field_mut(toggle);
+                    ui.add(elegance::Switch::new(target, tr("common.enable")).hide_label());
+                },
+            );
+            if ratio.shows_reset() {
+                ui.add_space(SPACE_2);
+                let reset_button = ui.add(
+                    Button::icon(icon::REFRESH, tr("common.reset_default"))
+                        .size(ButtonSize::Small)
+                        .outline(),
+                );
+                outline_press_feedback(ui, &reset_button, self.settings.accent);
+                if reset_button.clicked() {
+                    self.settings.reset_field(ratio);
+                }
+            }
+        });
+    }
+
+    /// 三个比例字段共用的紧凑滑块：宽度由调用方显式分配，不与相邻控件叠加。
+    fn label_ratio_slider_ui(&mut self, field: GuiField, width: f32, ui: &mut Ui) {
+        let (target, min, max) = match field {
+            GuiField::HtmlLabelRatioRef => (&mut self.settings.label_ratio_ref_pct, 5, 80),
+            GuiField::HtmlLabelRatioValue => (&mut self.settings.label_ratio_value_pct, 5, 80),
+            GuiField::HtmlLabelRatioPad => (&mut self.settings.label_ratio_pad_pct, 5, 80),
+            _ => unreachable!("non-ratio field in component text group: {field:?}"),
+        };
+        let center = ui.max_rect().center();
+        let slider_rect = Rect::from_center_size(center, Vec2::new(width, SLIDER_ROW_HEIGHT));
+        let mut slider_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(slider_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        slider_ui.add(
+            elegance::Slider::new(target, min..=max)
+                .desired_width(width)
+                .step(1.0)
+                .suffix("%"),
+        );
     }
 
     /// 树节点中的单一开关行：缩进 + 字段标签 + Switch，无恢复按钮。
@@ -1096,14 +1259,14 @@ impl SilkbomApp {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.take_available_width();
-                    let target = self.layer_bool_mut(field);
+                    let target = self.bool_field_mut(field);
                     ui.add(elegance::Switch::new(target, tr("common.enable")).hide_label());
                 },
             );
         });
     }
 
-    fn layer_bool_mut(&mut self, field: GuiField) -> &mut bool {
+    fn bool_field_mut(&mut self, field: GuiField) -> &mut bool {
         match field {
             GuiField::HtmlShowPads => &mut self.settings.show_pads,
             GuiField::HtmlShowFabrication => &mut self.settings.show_fabrication,
@@ -1122,6 +1285,7 @@ impl SilkbomApp {
             GuiField::HtmlTracksVisible => &mut self.settings.tracks_visible,
             GuiField::HtmlZonesVisible => &mut self.settings.zones_visible,
             GuiField::HtmlDnpOutline => &mut self.settings.dnp_outline,
+            GuiField::HtmlHighlightRowOnClick => &mut self.settings.highlight_row_on_click,
             _ => unreachable!("non-layer field in layer tree: {field:?}"),
         }
     }
@@ -1817,6 +1981,60 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    fn tree_test_app() -> SilkbomApp {
+        let settings = Settings::default();
+        let fields_draft = format_list(&settings.fields);
+        let checkboxes_draft = format_list(&settings.checkboxes);
+        let (log_tx, log_rx) = crossbeam_channel::unbounded();
+        SilkbomApp {
+            page: ui::Page::default(),
+            nav_expanded: true,
+            settings,
+            log_rx,
+            log_tx,
+            runner: None,
+            state_rx: None,
+            inputs: Vec::new(),
+            infos: HashMap::new(),
+            jobs: HashMap::new(),
+            logs: VecDeque::new(),
+            log_filter: LogFilter::All,
+            last_error: None,
+            cancel_message: None,
+            last_cancel_click: None,
+            close_confirm: false,
+            closing: false,
+            close_cmd_sent: false,
+            overwrite: None,
+            reconvert: None,
+            notices: VecDeque::new(),
+            fields_draft,
+            checkboxes_draft,
+        }
+    }
+
+    #[test]
+    fn layer_tree_renders_with_every_group_expanded() {
+        egui::__run_test_ui(|ui| {
+            let mut app = tree_test_app();
+            for salt in [
+                "html-layer-basic",
+                "html-layer-fabrication",
+                "html-layer-silkscreen",
+            ] {
+                let id = ui.make_persistent_id(salt);
+                let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    id,
+                    true,
+                );
+                state.set_open(true);
+                state.store(ui.ctx());
+            }
+            app.render_layer_tree(ui);
+        });
+    }
+
     #[test]
     fn page_label_keys_exist_in_both_locales() {
         for page in [ui::Page::Home, ui::Page::Html, ui::Page::Settings] {
@@ -1945,7 +2163,7 @@ mod tests {
         ] {
             let mut height = 0.0;
             egui::__run_test_ui(|ui| {
-                app.render_fields("height", std::iter::once(field), ui, false);
+                app.render_fields("height", std::iter::once(field), ui, HtmlTreeKind::None);
                 height = ui.min_size().y;
             });
             heights.push(height);
