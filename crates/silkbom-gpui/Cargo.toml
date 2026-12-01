@@ -1,0 +1,16 @@
+[package]
+name = "silkbom-gpui"
+version.workspace = true
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+description = "GPUI-based Silkbom interface built on GPUI Kit and Ely components"
+publish = false
+
+[dependencies]
+gpui-kit = "=0.12.0"
+ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components", rev = "c18b716abe8314c1a6622b301a7a47189c3c8ba9" }
+
+[[bin]]
+name = "silkbom-gpui"
+path = "src/main.rs"

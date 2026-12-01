@@ -88,7 +88,7 @@ name = "profile"
 path = "dev/examples/profile.rs"
 
 [workspace]
-members = ["crates/silkbom-gui"]
+members = ["crates/silkbom-gui", "crates/silkbom-gpui"]
 default-members = ["."]
 resolver = "2"
 
