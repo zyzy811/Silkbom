@@ -7,7 +7,7 @@ use silkbom_gui::theme::FIELD_ROW_HEIGHT;
 use silkbom_gui::widgets::{inline_select, SELECT_MIN_WIDTH};
 
 /// 与设置页所有行内 `Select` 的渲染路径一致：统一自适应宽度 + 固定行高。
-fn unit_select<'a>(ui: &mut egui::Ui, value: &'a mut OutputUnit) -> Response {
+fn unit_select(ui: &mut egui::Ui, value: &mut OutputUnit) -> Response {
     inline_select(
         ui,
         "unit-height-regression",
@@ -91,7 +91,7 @@ fn accent_picker_panel_is_taller_than_wide() {
     };
 
     assert!(panel_height() > POPUP_WIDTH);
-    assert!(PLANE_SIZE <= POPUP_WIDTH - 24.0);
+    const { assert!(PLANE_SIZE <= POPUP_WIDTH - 24.0) };
 
     let mut heights = Vec::new();
     let mut widths = Vec::new();
@@ -128,10 +128,7 @@ fn accent_picker_panel_is_taller_than_wide() {
         "trigger too wide: {rgb_translucent}"
     );
     // 最长文本也必须落在触发器的文本区内（不画到边框外）。
-    assert!(
-        TRIGGER_MAX_WIDTH >= 20.0 + 18.0 + 200.0,
-        "cap cannot hold the longest RGBA text"
-    );
+    const { assert!(TRIGGER_MAX_WIDTH >= 20.0 + 18.0 + 200.0) };
 }
 
 #[test]

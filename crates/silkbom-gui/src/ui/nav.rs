@@ -181,6 +181,19 @@ fn selection_indicator(item: Rect) -> Rect {
     )
 }
 
+/// tooltip 锚在控件右侧：左边缘贴控件右边缘，垂直居中。
+fn tooltip_right(response: &Response, text: &str) {
+    let mut tooltip = Tooltip::for_enabled(response);
+    tooltip.popup = tooltip
+        .popup
+        .align(RectAlign::RIGHT)
+        .align_alternatives(&[])
+        .gap(SPACE_2);
+    tooltip.show(|ui| {
+        ui.label(RichText::new(text));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,7 +208,7 @@ mod tests {
     #[test]
     fn settings_tail_keeps_bottom_inset() {
         // 底部留白必须为正且小于一个导航项高度，保证设置靠近底部但不贴边。
-        assert!(SPACE_3 > 0.0 && SPACE_3 < NAV_ITEM_HEIGHT);
+        const { assert!(SPACE_3 > 0.0 && SPACE_3 < NAV_ITEM_HEIGHT) };
     }
 
     #[test]
@@ -240,17 +253,4 @@ mod tests {
             );
         }
     }
-}
-
-/// tooltip 锚在控件右侧：左边缘贴控件右边缘，垂直居中。
-fn tooltip_right(response: &Response, text: &str) {
-    let mut tooltip = Tooltip::for_enabled(response);
-    tooltip.popup = tooltip
-        .popup
-        .align(RectAlign::RIGHT)
-        .align_alternatives(&[])
-        .gap(SPACE_2);
-    tooltip.show(|ui| {
-        ui.label(RichText::new(text));
-    });
 }

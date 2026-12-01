@@ -135,7 +135,7 @@ impl LogRecord {
     /// 面板显示文本：前缀不变，正文按当前界面语言翻译。
     /// `line` 仍是英文原文，供 CLI/JSONL 与测试共用。
     pub fn display_line(&self) -> String {
-        self.display_line_in(&*rust_i18n::locale())
+        self.display_line_in(&rust_i18n::locale())
     }
 
     /// 显式语言的显示版本，供测试锁定前缀与正文的组合。
@@ -157,7 +157,7 @@ impl LogRecord {
 
     /// 两行式日志的正文，按当前界面语言翻译。
     pub fn display_body(&self) -> String {
-        self.display_body_in(&*rust_i18n::locale())
+        self.display_body_in(&rust_i18n::locale())
     }
 
     /// 显式语言的正文，供测试锁定翻译不与全局 locale 竞争。

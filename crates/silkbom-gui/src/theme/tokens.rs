@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::tr;
 
 /// 强调色预设。Custom 的值由设置页取色器写入。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AccentChoice {
+    #[default]
     Blue,
     Cyan,
     Purple,
@@ -56,12 +57,6 @@ impl AccentChoice {
             Self::Red => Color32::from_rgb(0xD1, 0x34, 0x38),
             Self::Custom(color) => color,
         }
-    }
-}
-
-impl Default for AccentChoice {
-    fn default() -> Self {
-        Self::Blue
     }
 }
 

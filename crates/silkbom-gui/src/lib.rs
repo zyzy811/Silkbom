@@ -11,6 +11,7 @@ pub mod log_i18n;
 pub mod panic;
 pub mod settings;
 pub mod theme;
+pub mod updater;
 pub mod widgets;
 
 // 编译期嵌入 `locales/{zh-CN,en}.yml`；缺键回退英文，核心不参与查找。

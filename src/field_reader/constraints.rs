@@ -313,7 +313,8 @@ fn constraint_block_refs(
 ) -> (Vec<ConstraintRef>, Vec<ConstraintStringRef>) {
     let mut object_refs = Vec::new();
     let mut string_refs = Vec::new();
-    for (wi, word) in slice.chunks_exact(4).enumerate() {
+    let (words, _) = slice.as_chunks::<4>();
+    for (wi, word) in words.iter().enumerate() {
         let w = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
         if w == 0 {
             continue;

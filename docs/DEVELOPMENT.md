@@ -39,6 +39,16 @@
 - 改 `assets/ibom/*` 后必须 `bash build.sh --compile` 重建同步 release，再跑 `dev/scripts/gen_verify_html.sh`。
 - 一次提交只做一件事；前缀 `feat:`/`fix:`/`refactor:`/`docs:`/`test:`。提交前 `bash build.sh --quick`，发布前先 `--compile` 再 `--verify`（源码/模板变动后必须重编译）；先在 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志并随改动一并提交。
 
+## 发布与自动更新
+
+- 版本唯一真值是 workspace `Cargo.toml` 的 `[workspace.package] version`，发布脚本从 cargo metadata 读取，`.iss` 经 `/DAppVersion` 注入，不手工改版本号。
+- `bash dev/scripts/release.sh --dry-run` 构建并校验全部产物（落在 gitignore 的 `dist/release/`）：Setup.exe、绿色 zip、GUI/CLI 裸 exe、`SHA256SUMS.txt` 与 `latest.json`。`--verify-only` 只复核校验和。
+- `--upload` 需要本机安装并登录 `gh` CLI；它创建/复用 `v<version>` Release 并上传全部资产。清单地址是 `releases/latest/download/latest.json`，GUI「关于」页的「检查更新」读它做版本比较。
+- sha256 只做下载完整性校验（传输损坏/断点续传），不是来源认证：开发阶段无外部用户，清单与资产同宿 GitHub Release，不做签名验签。
+- 安装器 `dev/installer/Silkbom.iss`：固定 AppId、`CloseApplications` 关闭占用进程、配置留在 `%APPDATA%\Silkbom`（安装器不触碰）、`/PORTABLE=1` 绿色模式；静默升级参数为 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /updated`。
+- GUI 更新链路（只读 → 下载 → 校验 → 启动安装器 → 自动退出）在 `crates/silkbom-gui/src/updater.rs`；新增依赖理由：ureq（同步 HTTP，后台线程调用，rustls 无 C 依赖）、sha2（与 root 同版本，校验下载完整性）。
+- 新增/改动更新文案必须同步 `locales/{en,zh-CN}.yml`，两文件键集合保持一致。
+
 ## Review
 
 - 分级：🔴 blocker（正确性/数据损坏/安全/契约/协议破坏）必修并复核；🟡 suggestion（边界、测试缺口、热点、职责、重复）逐条回复；💭 nit 可选。

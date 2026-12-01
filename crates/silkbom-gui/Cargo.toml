@@ -27,6 +27,12 @@ serde = { version = "1", features = ["derive"] }
 rust-i18n = "=4.2.4"
 # 「跟随系统」档：按 OS 语言标签决定中文/英文，已在 lockfile 中作为传递依赖存在。
 sys-locale = "0.3"
+# 更新检查：同步 HTTP（后台线程调用），默认 rustls 无 C 依赖；MSRV 1.85 < 本 crate 1.95。
+ureq = "3.5"
+# latest.json 解析（GUI 运行期需要，dev-dep 已有但正常构建不可用）。
+serde_json = "1"
+# 下载产物的完整性校验（与 root crate 同版本，复用已锁定的依赖）。
+sha2 = "=0.11.1"
 
 [dev-dependencies]
 serde_json = "1"

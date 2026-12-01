@@ -10,7 +10,7 @@ use crate::i18n::ZH_CN;
 
 /// 按当前界面语言渲染日志正文。
 pub fn display_message(message: &str) -> String {
-    display_in(message, &*rust_i18n::locale())
+    display_in(message, &rust_i18n::locale())
 }
 
 /// 显式语言版本，供测试与语言切换后的即时重绘使用。
@@ -105,10 +105,10 @@ fn bbox(text: &str, locale: &str) -> String {
     let mut out = t!("log.bbox_base", locale = locale, count = count).to_string();
 
     if let Some(count) = count_after(text, "pad envelope ") {
-        out.push_str(&t!("log.bbox_envelope", locale = locale, count = count).to_string());
+        out.push_str(t!("log.bbox_envelope", locale = locale, count = count).as_ref());
     }
     if let Some(count) = count_after(text, "symbol bounds ") {
-        out.push_str(&t!("log.bbox_symbol", locale = locale, count = count).to_string());
+        out.push_str(t!("log.bbox_symbol", locale = locale, count = count).as_ref());
     }
     if let Some(count) = count_after(text, "custom pads degraded ") {
         let refs = text
@@ -120,13 +120,13 @@ fn bbox(text: &str, locale: &str) -> String {
             })
             .unwrap_or("");
         out.push_str(
-            &t!(
+            t!(
                 "log.bbox_degraded",
                 locale = locale,
                 count = count,
                 refs = refs
             )
-            .to_string(),
+            .as_ref(),
         );
     }
     out

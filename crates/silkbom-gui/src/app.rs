@@ -407,7 +407,7 @@ impl SilkbomApp {
                             tone: BadgeTone::Danger,
                         }),
                         JobState::Cancelled { stage } => {
-                            let stage_text = stage_label(*stage);
+                            let stage_text = stage_label(stage);
                             self.notices.push_back(Notice {
                                 title: t!("app.job_cancelled", name = name).to_string(),
                                 description: t!("app.cancelled_short", stage = stage_text)
@@ -1482,7 +1482,7 @@ impl SilkbomApp {
                                 }
                                 JobState::Failed { .. } => tr("common.failed"),
                                 JobState::Cancelled { stage } => {
-                                    let stage_text = stage_label(*stage);
+                                    let stage_text = stage_label(stage);
                                     t!("app.cancelled_short", stage = stage_text).to_string()
                                 }
                             };
@@ -2634,7 +2634,7 @@ mod tests {
             !app.inputs.contains(&unknown),
             "unknown board must not be queued"
         );
-        assert!(app.infos.get(&unknown).is_none());
+        assert!(!app.infos.contains_key(&unknown));
         assert!(app
             .notices
             .iter()

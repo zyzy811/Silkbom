@@ -757,8 +757,8 @@ mod tests {
     #[test]
     fn checker_is_finer_than_ant_default() {
         // 滑块条按 40 列（约 7px/格），预览色块按 12 列（约 4px/格）。
-        assert!(CHECKER_COLUMNS_SLIDER >= 40);
-        assert!(CHECKER_COLUMNS_SWATCH >= 12);
+        const { assert!(CHECKER_COLUMNS_SLIDER >= 40) };
+        const { assert!(CHECKER_COLUMNS_SWATCH >= 12) };
     }
 
     #[test]
@@ -778,7 +778,7 @@ mod tests {
             "right endpoint must leave room for the full handle stroke"
         );
         // 按下态半径 7 + 外圈 1.5 + 描边 1 = 9.5，最多留 0.5px 余量；不得越出整条。
-        assert!(HANDLE_INSET >= HANDLE_RADIUS + 1.0 + 1.5 + 0.5);
+        const { assert!(HANDLE_INSET >= HANDLE_RADIUS + 1.0 + 1.5 + 0.5) };
         for value in [0.0, 0.01, 0.5, 0.99, 1.0] {
             let x = slider_handle_x(rect, value);
             assert!(
@@ -851,13 +851,11 @@ mod tests {
             FORMAT_CONTROL_WIDTH + INPUT_GAP + 4.0 * NUMERIC_INPUT_WIDTH + 3.0 * INPUT_GAP;
         assert!(hex_row <= content_width, "{hex_row} > {content_width}");
         assert!(rgb_row <= content_width, "{rgb_row} > {content_width}");
-        assert!(
-            NUMERIC_INPUT_WIDTH >= 54.0,
-            "must fit 999% (4 chars) at {FONT_SMALL}px"
-        );
+        // 必须容纳 999%（4 字符），字号 FONT_SMALL。
+        const { assert!(NUMERIC_INPUT_WIDTH >= 54.0) };
         // 色块在滑块行右侧，不再占用输入行宽度。
         assert_eq!(PANEL_SWATCH_SIZE, SLIDER_HEIGHT * 2.0 + GAP);
-        assert!(PLANE_SIZE - GAP - PANEL_SWATCH_SIZE > 0.0);
+        const { assert!(PLANE_SIZE - GAP - PANEL_SWATCH_SIZE > 0.0) };
     }
 
     #[test]

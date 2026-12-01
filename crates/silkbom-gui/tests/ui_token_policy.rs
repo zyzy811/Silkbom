@@ -134,8 +134,9 @@ fn primary_button_stays_unique_on_home() {
         1,
         "home must keep exactly one solid primary button"
     );
-    // 添加按钮与三个次要动作必须描边，避免首页出现多个实心蓝焦点。
-    for call in ["Button::icon(icon::PICK_FILES, tr(\"page.select_brd\"))"] {
+    // 添加按钮必须描边，避免首页出现多个实心蓝焦点。
+    {
+        let call = "Button::icon(icon::PICK_FILES, tr(\"page.select_brd\"))";
         let start = pages.find(call).expect("button call exists");
         let window = &pages[start..start + 280];
         assert!(window.contains(".outline()"), "{call} must be outlined");
