@@ -3174,6 +3174,7 @@ dependencies = [
  "egui-elegance",
  "image",
  "log",
+ "raw-window-handle",
  "rfd",
  "rust-i18n",
  "serde",

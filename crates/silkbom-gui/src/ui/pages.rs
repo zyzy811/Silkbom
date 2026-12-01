@@ -34,7 +34,8 @@ fn home(app: &mut SilkbomApp, ui: &mut Ui) {
             );
             outline_press_feedback(ui, &pick_button, app.settings.accent);
             if pick_button.clicked() {
-                let picked = rfd::FileDialog::new()
+                let picked = app
+                    .file_dialog()
                     .add_filter(&tr("page.allegro_board"), &["brd"])
                     .pick_files()
                     .unwrap_or_default();

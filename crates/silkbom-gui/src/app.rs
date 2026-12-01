@@ -21,6 +21,10 @@ use elegance::{
     Toasts,
 };
 use log::Level;
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
+    RawWindowHandle, WindowHandle,
+};
 use rust_i18n::t;
 use silkbom::format::OutputUnit;
 use silkbom::pipeline::{Event, Stage};
@@ -267,8 +271,47 @@ struct Notice {
     tone: BadgeTone,
 }
 
+/// 原生对话框的父窗口句柄。由 `CreationContext` 捕获后按值持有，
+/// 生命周期与 eframe 主窗口一致；无可用句柄时返回 `Err`，`rfd` 会安全忽略。
+#[derive(Clone, Copy, Default)]
+struct ParentWindow {
+    window: Option<RawWindowHandle>,
+    display: Option<RawDisplayHandle>,
+}
+
+impl ParentWindow {
+    fn from_cc(cc: &CreationContext<'_>) -> Self {
+        Self {
+            window: cc.window_handle().ok().map(|handle| handle.as_raw()),
+            display: cc.display_handle().ok().map(|handle| handle.as_raw()),
+        }
+    }
+}
+
+impl HasWindowHandle for ParentWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        match self.window {
+            // Safety: raw handle 来自仍存活的 eframe 主窗口，借出周期不超过该窗口。
+            Some(raw) => unsafe { Ok(WindowHandle::borrow_raw(raw)) },
+            None => Err(HandleError::NotSupported),
+        }
+    }
+}
+
+impl HasDisplayHandle for ParentWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        match self.display {
+            // Safety: 同上，display handle 与主窗口同生命周期。
+            Some(raw) => unsafe { Ok(DisplayHandle::borrow_raw(raw)) },
+            None => Err(HandleError::NotSupported),
+        }
+    }
+}
+
 /// egui 应用状态。`new` 只预填存在的 `.brd`，不自动开始转换。
 pub struct SilkbomApp {
+    /// 文件对话框的父窗口：让原生弹窗归属主窗口，避免点击穿透并改善焦点/居中。
+    parent: ParentWindow,
     page: ui::Page,
     /// 左导航展开态；纯视图状态，不写入应用配置。
     nav_expanded: bool,
@@ -317,6 +360,7 @@ impl SilkbomApp {
             .map(|path| (path.clone(), inspect(path)))
             .collect();
         Self {
+            parent: ParentWindow::from_cc(cc),
             page: ui::Page::default(),
             nav_expanded: true,
             settings,
@@ -543,6 +587,11 @@ impl SilkbomApp {
         }
     }
 
+    /// 原生文件对话框统一入口：保留 `new()` 的平台初始化，只附加父窗口。
+    pub(crate) fn file_dialog(&self) -> rfd::FileDialog {
+        rfd::FileDialog::new().set_parent(&self.parent)
+    }
+
     /// 首页的「转换选项」卡片。
     pub fn fields_ui(&mut self, group: SettingsGroup, ui: &mut Ui) {
         self.render_fields(
@@ -757,8 +806,7 @@ impl SilkbomApp {
                                             self.settings.accent,
                                         );
                                         if dir_button.clicked() {
-                                            if let Some(dir) = rfd::FileDialog::new().pick_folder()
-                                            {
+                                            if let Some(dir) = self.file_dialog().pick_folder() {
                                                 self.settings.template_dir = Some(dir);
                                             }
                                         }
@@ -789,8 +837,7 @@ impl SilkbomApp {
                                             self.settings.accent,
                                         );
                                         if dir_button.clicked() {
-                                            if let Some(dir) = rfd::FileDialog::new().pick_folder()
-                                            {
+                                            if let Some(dir) = self.file_dialog().pick_folder() {
                                                 self.settings.output_dir = Some(dir);
                                             }
                                         }
@@ -2012,6 +2059,7 @@ mod tests {
         let checkboxes_draft = format_list(&settings.checkboxes);
         let (log_tx, log_rx) = crossbeam_channel::unbounded();
         SilkbomApp {
+            parent: ParentWindow::default(),
             page: ui::Page::default(),
             nav_expanded: true,
             settings,
@@ -2181,6 +2229,7 @@ mod tests {
     fn field_rows_share_one_height_across_control_types() {
         let (log_tx, log_rx) = crossbeam_channel::bounded(1);
         let mut app = SilkbomApp {
+            parent: ParentWindow::default(),
             page: ui::Page::Home,
             nav_expanded: true,
             settings: Settings::default(),
@@ -2340,6 +2389,7 @@ mod tests {
         let (log_tx, log_rx) = crossbeam_channel::bounded(1);
         let settings = Settings::default();
         let mut app = SilkbomApp {
+            parent: ParentWindow::default(),
             page: ui::Page::Home,
             nav_expanded: true,
             settings,
@@ -2382,6 +2432,7 @@ mod tests {
         let (log_tx, log_rx) = crossbeam_channel::bounded(1);
         let input = PathBuf::from("a.brd");
         let mut app = SilkbomApp {
+            parent: ParentWindow::default(),
             page: ui::Page::Home,
             nav_expanded: true,
             settings: Settings::default(),
@@ -2498,6 +2549,7 @@ mod tests {
 
         let (log_tx, log_rx) = crossbeam_channel::bounded(1);
         let mut app = SilkbomApp {
+            parent: ParentWindow::default(),
             page: ui::Page::Home,
             nav_expanded: true,
             settings: Settings::default(),
@@ -2540,6 +2592,7 @@ mod tests {
     fn empty_logs_keep_a_visible_box() {
         let (log_tx, log_rx) = crossbeam_channel::bounded(1);
         let mut app = SilkbomApp {
+            parent: ParentWindow::default(),
             page: ui::Page::Home,
             nav_expanded: true,
             settings: Settings::default(),

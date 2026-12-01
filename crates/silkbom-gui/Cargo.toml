@@ -17,6 +17,8 @@ egui = "0.37"
 # 组件层：锁版本，避免 0.x 高频发版带来破坏性变更；设计令牌统一在 theme/tokens.rs。
 egui-elegance = "=0.21.1"
 rfd = "0.18"
+# 原生文件对话框以主窗口为父：需要直接实现 raw-window-handle 的两个 trait。
+raw-window-handle = "0.6"
 crossbeam-channel = "0.5"
 log = { version = "0.4", features = ["kv"] }
 image = { version = "0.25", default-features = false, features = ["ico", "png"] }
