@@ -33,6 +33,9 @@ test("createUnits/parseValue cover RLC notation, prefixes and nulls", () => {
     assert.equal(got.extra || "", want.extra, `${text}/${ref} extra`);
   }
   assert.equal(pure.parseValue("10", "U1", units), null, "no inferable unit");
+  // 残缺数值不能产出 NaN 对象，否则比较器失去反对称（cmp(x,x) === -1）。
+  assert.equal(pure.parseValue(".", "R1", units), null, "incomplete number");
+  assert.equal(pure.parseValue(".R", "R1", units), null, "incomplete alt number");
 });
 
 test("valueCompare orders null last then unit/val/extra", () => {

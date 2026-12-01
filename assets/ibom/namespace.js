@@ -681,7 +681,7 @@ window.IBOM.storage = (function () {
     exactRefMode: true,
     labelRatioRef: true, labelRatioValue: true, labelRatioPad: true,
     padsVisible: true, referencesVisible: true, valuesVisible: true,
-    padNumbersVisible: true, textStroke: false, tracksVisible: true, zonesVisible: true,
+    padNumbersVisible: true, textStroke: true, tracksVisible: true, zonesVisible: true,
     dnpOutline: true, fabricationVisible: true, fabricationTextVisible: true,
     fabricationEdgeVisible: true, fabricationGraphicsVisible: true,
     silkscreenVisible: true, silkTextVisible: true, silkGraphicsVisible: true,
@@ -707,45 +707,18 @@ window.IBOM.storage = (function () {
         IBOM.log.warn("sessionStorage unavailable; settings will not persist");
       }
     }
-    boardKey = await computeBoardId();
+    boardKey = computeBoardId();
     boardPrefix = BOARD_PREFIX + boardKey + ":";
     IBOM.log.debug("storage scope", { boardKey: boardKey, userPrefix: USER_PREFIX });
   }
 
-  // Canonical identity: title/revision/variant + sorted ref|value|layer.
-  // Both render (official JSON) and preview (BRD memory) paths call this on the
-  // same pcbdata shape, so the key is path-independent.
-  async function computeBoardId() {
-    var parts = IBOM.data.footprints().map(function (fp) {
-      return [fp.ref || "", fp.value || "", fp.layer || ""].join("\u001f");
-    }).sort();
-    var seed = [
-      IBOM.data.title(), IBOM.data.revision(), IBOM.data.variant(),
-      String(parts.length)
-    ].concat(parts).join("\u001e");
-
-    if (!window.crypto || !window.crypto.subtle || !window.TextEncoder) {
-      return fallbackHash(seed);
-    }
-    try {
-      var digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
-      return hex12(new Uint8Array(digest));
-    } catch (e) {
-      IBOM.log.warn("SubtleCrypto unavailable, using fallback board id", e);
-      return fallbackHash(seed);
-    }
-  }
-
-  function hex12(bytes) {
-    var s = "";
-    for (var i = 0; i < 6; i++) s += ("0" + bytes[i].toString(16)).slice(-2);
-    return s;
-  }
-
-  // Deterministic non-crypto fallback：数值实现移到 pure.js，便于 Node 单测。
-  // 调用发生在 init 之后，此时 pure.js 已注入。
-  function fallbackHash(seed) {
-    return IBOM.pure.fallbackHash(seed);
+  // Canonical identity: source-file SHA-256[:16], injected by the Rust side
+  // from the exact same digest that produces the artifact-name suffix.
+  // No semantic-hash fallback by design: old HTML without source_sha16 is not
+  // supported (breaking change accepted); an empty value stays empty rather
+  // than silently merging unrelated boards into one localStorage scope.
+  function computeBoardId() {
+    return (typeof config !== "undefined" && config.source_sha16) || "";
   }
 
   function prefixFor(key) {
@@ -810,6 +783,17 @@ window.IBOM.storage = (function () {
     init: init,
     read: read,
     write: write,
+    // JSON 偏好读取：null / 坏串都回退 fallback，避免初始化中断。
+    readJson: function (key, fallback) {
+      var raw = read(key);
+      if (raw === null || raw === "") return fallback;
+      try {
+        var parsed = JSON.parse(raw);
+        return parsed === null ? fallback : parsed;
+      } catch (e) {
+        return fallback;
+      }
+    },
     reset: reset,
     resetUser: resetUser,
     resetAll: resetAll,

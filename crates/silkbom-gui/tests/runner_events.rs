@@ -78,13 +78,59 @@ fn successful_board_emits_expected_event_sequence() {
         .collect();
     assert_eq!(finished, vec![Stage::Parse, Stage::Project, Stage::Render]);
 
-    let expected_output = tmp
-        .path()
-        .join(format!("{}.html", silkbom::artifact::artifact_stem(&input)));
+    let digest = silkbom::hash::sha256_file(&input).expect("hash input");
+    let expected_output = tmp.path().join(format!(
+        "{}.html",
+        silkbom::artifact::artifact_stem(&input, &digest)
+    ));
     assert!(matches!(
         &messages[succeeded],
         UiMessage::State(_, JobState::Succeeded { output, .. }) if *output == expected_output
     ));
     assert!(expected_output.exists(), "HTML output not written");
+    assert_eq!(runner.active_count(), 0);
+}
+
+#[test]
+fn one_missing_board_does_not_block_the_rest_of_the_queue() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let good = root.join("data/samples/Allegro/17.2/nixie/nixie.brd");
+    assert!(good.exists(), "sample missing: {}", good.display());
+    let tmp = TempDir::new("skip-failure");
+    let missing = tmp.path().join("missing.brd");
+    let options = ConvertOptions {
+        output_dir: Some(tmp.path().to_path_buf()),
+        ..ConvertOptions::default()
+    };
+    let runner = Runner::new(options).expect("runner");
+    let rx = runner.state_rx();
+    let ids = runner.enqueue([missing, good.clone()]);
+    assert_eq!(ids.len(), 2);
+
+    let mut states = Vec::new();
+    while let Ok(msg) = rx.recv_timeout(Duration::from_secs(60)) {
+        let done = matches!(msg, UiMessage::FinishedAll);
+        if let UiMessage::State(id, state) = &msg {
+            if matches!(state, JobState::Failed { .. } | JobState::Succeeded { .. }) {
+                states.push((*id, state.clone()));
+            }
+        }
+        if done {
+            break;
+        }
+    }
+
+    assert!(
+        states
+            .iter()
+            .any(|(id, s)| *id == ids[0] && matches!(s, JobState::Failed { .. })),
+        "missing board must fail"
+    );
+    assert!(
+        states
+            .iter()
+            .any(|(id, s)| *id == ids[1] && matches!(s, JobState::Succeeded { .. })),
+        "later board must still be converted"
+    );
     assert_eq!(runner.active_count(), 0);
 }

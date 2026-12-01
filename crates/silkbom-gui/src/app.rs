@@ -16,10 +16,7 @@ use egui::{
     Align, Color32, Context, CornerRadius, CursorIcon, Id, Layout, Rect, Response, RichText, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
 };
-use elegance::{
-    Accent, Badge, BadgeTone, Button, ButtonSize, Modal, ProgressBar, SegmentedControl, Toast,
-    Toasts,
-};
+use elegance::{Accent, Badge, BadgeTone, Button, ButtonSize, Modal, ProgressBar, Toast, Toasts};
 use log::Level;
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
@@ -44,7 +41,7 @@ use crate::theme::{
     META_TYPE_WIDTH, META_UNIT_WIDTH, META_VERSION_WIDTH, QUEUE_ACTION_SLOT, QUEUE_REMOVE_SLOT,
     RADIUS_MD, SEGMENT_CONTROL_WIDTH, SLIDER_ROW_HEIGHT, SPACE_1, SPACE_2,
 };
-use crate::widgets::{inline_select, outline_press_feedback};
+use crate::widgets::{inline_select, outline_press_feedback, segmented};
 
 #[path = "ui/mod.rs"]
 mod ui;
@@ -94,19 +91,6 @@ fn meta_text(value: &str) -> RichText {
     } else {
         RichText::new(value.to_owned())
     }
-}
-
-/// 选项卡统一固定尺寸：选中项变化不重排，避免点击后整行高度跳动。
-fn segmented<'a>(
-    ui: &mut Ui,
-    id: &'static str,
-    selected: &'a mut usize,
-    labels: &[String],
-) -> Response {
-    ui.add_sized(
-        [SEGMENT_CONTROL_WIDTH, FIELD_ROW_HEIGHT],
-        SegmentedControl::new(selected, labels.iter().cloned()).id_salt(id),
-    )
 }
 
 /// 主题色预设色块：圆角正方形（Ant ColorPicker 口径），选中项加粗描边；不引入下拉框层级。
@@ -250,13 +234,6 @@ struct JobView {
     stage: Option<Stage>,
 }
 
-struct OverwritePrompt {
-    inputs: Vec<PathBuf>,
-    outputs: Vec<PathBuf>,
-    /// 触发校验时的选项快照；确认时必须复用，否则弹窗期间改设置会绕过覆盖检测。
-    options: ConvertOptions,
-}
-
 /// 已有成功任务时再次点击开始：让用户选「跳过已完成」还是「重新转换全部」。
 struct ReconvertPrompt {
     inputs: Vec<PathBuf>,
@@ -332,7 +309,6 @@ pub struct SilkbomApp {
     close_confirm: bool,
     closing: bool,
     close_cmd_sent: bool,
-    overwrite: Option<OverwritePrompt>,
     reconvert: Option<ReconvertPrompt>,
     notices: VecDeque<Notice>,
     /// 列表字段的编辑副本：只有点“应用”才写回 Settings。
@@ -379,7 +355,6 @@ impl SilkbomApp {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft,
@@ -480,7 +455,9 @@ impl SilkbomApp {
         self.prepare_launch(options, self.inputs.clone());
     }
 
-    /// 覆盖预检与实际写入共用同一批输入；空批次只提示不启动 runner。
+    /// 点击开始时只做写入前置校验，不触碰 BRD 内容：摘要、头部探测与解析
+    /// 都在任务真正执行时由 worker 从同一次读取中取得。单个文件读取失败只
+    /// 让该任务失败，不阻断整批。
     fn prepare_launch(&mut self, options: ConvertOptions, inputs: Vec<PathBuf>) {
         if inputs.is_empty() {
             self.notices.push_back(Notice {
@@ -490,33 +467,34 @@ impl SilkbomApp {
             });
             return;
         }
-        let outputs: Vec<PathBuf> = inputs
-            .iter()
-            .map(|input| ConvertOptions::output_path_for(input, options.output_dir.as_deref()))
-            .collect();
-        match probe_outputs(&outputs) {
-            Ok(existing) if existing.is_empty() => self.launch(options, &inputs),
-            Ok(existing) => {
-                self.overwrite = Some(OverwritePrompt {
-                    inputs,
-                    outputs: existing,
-                    options,
-                });
-            }
-            Err(message) => self.note_error(message),
+        if let Err(message) = probe_outputs(&inputs, options.output_dir.as_deref()) {
+            self.note_error(message);
+            return;
         }
+        self.launch(options, inputs);
     }
 
-    fn launch(&mut self, options: ConvertOptions, inputs: &[PathBuf]) {
-        let runner = match Runner::with_log_sender(options, self.log_tx.clone()) {
-            Ok(runner) => runner,
-            Err(error) => {
-                self.note_error(t!("app.launch_failed", error = error).to_string());
-                return;
-            }
-        };
+    /// 每轮转换都会新建 Runner；从现有最大 ID 后续号，避免新任务覆盖
+    /// 上一轮已完成任务的队列记录（跳过已完成时尤其明显）。
+    fn next_job_id(&self) -> JobId {
+        self.jobs
+            .keys()
+            .copied()
+            .max()
+            .map_or(1, |id| id.saturating_add(1))
+    }
+
+    fn launch(&mut self, options: ConvertOptions, inputs: Vec<PathBuf>) {
+        let runner =
+            match Runner::with_log_sender_from(options, self.log_tx.clone(), self.next_job_id()) {
+                Ok(runner) => runner,
+                Err(error) => {
+                    self.note_error(t!("app.launch_failed", error = error).to_string());
+                    return;
+                }
+            };
         self.state_rx = Some(runner.state_rx());
-        runner.enqueue(inputs.iter().cloned());
+        runner.enqueue(inputs);
         self.runner = Some(runner);
         self.last_error = None;
     }
@@ -557,12 +535,28 @@ impl SilkbomApp {
     }
 
     fn add_paths(&mut self, paths: Vec<PathBuf>) {
+        let mut unreadable = Vec::new();
         for path in paths {
-            if is_brd(&path) && !self.inputs.contains(&path) {
-                // 1 KiB 头部读取，不入队也要立刻能显示三列。
-                self.infos.insert(path.clone(), inspect(&path));
-                self.inputs.push(path);
+            if !is_brd(&path) || self.inputs.contains(&path) {
+                continue;
             }
+            // 阶段一：1 KiB 头部读取，立刻筛掉打不开或不是 Allegro 的文件，
+            // 不让它们占位到真正执行时才失败。
+            let info = inspect(&path);
+            if info.format == BoardFormat::Unknown {
+                unreadable.push(path);
+                continue;
+            }
+            self.infos.insert(path.clone(), info);
+            self.inputs.push(path);
+        }
+        if !unreadable.is_empty() {
+            let names = unreadable
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("、");
+            self.note_error(t!("app.ignored_unreadable", names = names).to_string());
         }
     }
 
@@ -1453,11 +1447,18 @@ impl SilkbomApp {
                                 META_UNIT_WIDTH,
                             ),
                         ];
-                        for (text, width) in columns {
+                        for (index, (text, width)) in columns.into_iter().enumerate() {
+                            // 已识别格式但未校准版本的板卡：版本列用主题错误色标出，
+                            // 悬停仍显示 inspect 给出的原因。
+                            let rich = if index == 1 && meta.is_some_and(|v| !v.supported) {
+                                RichText::new(text).color(ui.visuals().error_fg_color)
+                            } else {
+                                meta_text(text)
+                            };
                             let cell = left_sized(
                                 ui,
                                 Vec2::new(width, row_height),
-                                egui::Label::new(meta_text(text)).truncate(),
+                                egui::Label::new(rich).truncate(),
                             );
                             if let Some(note) = meta.and_then(|value| value.note.as_deref()) {
                                 cell.on_hover_text(note);
@@ -1572,7 +1573,12 @@ impl SilkbomApp {
     }
 
     fn job_for(&self, path: &Path) -> Option<&JobView> {
-        self.jobs.values().find(|job| job.input.as_path() == path)
+        // 同一路径重跑后会有新旧两条记录；显示最新 ID 的任务状态。
+        self.jobs
+            .iter()
+            .filter(|(_, job)| job.input.as_path() == path)
+            .max_by_key(|(id, _)| **id)
+            .map(|(_, job)| job)
     }
 
     /// 首页「任务与日志」卡片内的日志列表。
@@ -1589,9 +1595,9 @@ impl SilkbomApp {
         ui.horizontal(|ui| {
             segmented(
                 ui,
-                "silkbom-log-filter",
                 &mut selected,
-                &[tr("common.filter_all"), tr("common.filter_warnings_errors")],
+                [tr("common.filter_all"), tr("common.filter_warnings_errors")],
+                Vec2::new(SEGMENT_CONTROL_WIDTH, FIELD_ROW_HEIGHT),
             );
             ui.add_space(SPACE_2);
             // egui 的文本选择局限在单个 Label：滚动会销毁旧行并清掉选择。
@@ -1792,40 +1798,6 @@ impl SilkbomApp {
                 self.reconvert = None;
             }
         }
-
-        if let Some(prompt) = self.overwrite.as_ref() {
-            let count = prompt.outputs.len();
-            let mut open = true;
-            let mut proceed = false;
-            let mut stay = false;
-            Modal::new("overwrite", &mut open)
-                .heading(tr("app.overwrite_heading"))
-                .header_icon(icon::WARNING.to_string())
-                .header_accent(Accent::Amber)
-                .alert(true)
-                .close_on_backdrop(false)
-                .footer(|ui| {
-                    if ui
-                        .add(Button::new(tr("app.confirm_overwrite")).accent(Accent::Red))
-                        .clicked()
-                    {
-                        proceed = true;
-                    }
-                    if ui.add(Button::new(tr("common.cancel"))).clicked() {
-                        stay = true;
-                    }
-                })
-                .show(ctx, |ui| {
-                    ui.label(t!("app.overwrite_body", count = count).to_string());
-                });
-            if proceed {
-                let prompt = self.overwrite.take().expect("overwrite prompt present");
-                self.launch(prompt.options, &prompt.inputs);
-            } else if !open || stay {
-                // 取消 / Esc / × 均放弃覆盖；未交互时 open 仍为 true，保留 prompt。
-                self.overwrite = None;
-            }
-        }
     }
 
     /// 把本帧累积的终态/错误通知投递给 elegance Toast 层。
@@ -1930,14 +1902,18 @@ fn filter_brd(paths: impl IntoIterator<Item = PathBuf>) -> (Vec<PathBuf>, Vec<Pa
     (valid, invalid)
 }
 
-/// 写入探测：父目录缺失或不可写时返回错误，否则列出会被覆盖的文件。
-fn probe_outputs(outputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    let mut existing = Vec::new();
-    for output in outputs {
-        let parent = output
-            .parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
+/// 写入前置校验：目标目录缺失或不可写时返回错误。默认覆盖，不检查目标是否
+/// 存在；目录来自输入父目录或显式输出目录，与文件摘要无关，因此可在点击时
+/// 立即完成，无需预先读取任何 BRD。
+fn probe_outputs(inputs: &[PathBuf], output_dir: Option<&Path>) -> Result<(), String> {
+    for input in inputs {
+        let parent = match output_dir {
+            Some(dir) => dir,
+            None => input
+                .parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+        };
         if !parent.is_dir() {
             return Err(t!(
                 "app.output_dir_missing",
@@ -1952,11 +1928,8 @@ fn probe_outputs(outputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
             )
             .to_string());
         }
-        if output.exists() {
-            existing.push(output.clone());
-        }
     }
-    Ok(existing)
+    Ok(())
 }
 
 /// 用创建+删除探针文件真实测试目录可写性（不依赖平台权限 API 差异）。
@@ -2078,7 +2051,6 @@ mod tests {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft,
@@ -2150,6 +2122,88 @@ mod tests {
             pending_inputs(&[done, failed.clone(), fresh.clone()], &jobs),
             vec![failed, fresh]
         );
+    }
+
+    #[test]
+    fn next_job_id_continues_after_existing_jobs() {
+        let mut app = tree_test_app();
+        assert_eq!(app.next_job_id(), 1);
+        for id in [1, 7] {
+            app.jobs.insert(
+                id,
+                JobView {
+                    input: PathBuf::from(format!("job-{id}.brd")),
+                    state: JobState::Queued,
+                    stage: None,
+                },
+            );
+        }
+        assert_eq!(app.next_job_id(), 8);
+    }
+
+    #[test]
+    fn relaunch_after_skip_keeps_completed_job_state() {
+        let mut app = tree_test_app();
+        let done = PathBuf::from("done.brd");
+        app.jobs.insert(
+            1,
+            JobView {
+                input: done.clone(),
+                state: JobState::Succeeded {
+                    output: PathBuf::from("done.html"),
+                    elapsed: Duration::from_millis(26),
+                },
+                stage: None,
+            },
+        );
+        let fresh = PathBuf::from("fresh.brd");
+        app.launch(ConvertOptions::default(), vec![fresh.clone()]);
+
+        // enqueue 同步投递 Added/Queued；只消费这些即可验证 ID 未覆盖旧任务。
+        let rx = app.state_rx.take().expect("state receiver");
+        while let Ok(msg) = rx.try_recv() {
+            app.apply_state(msg);
+        }
+        assert!(
+            matches!(
+                app.jobs.get(&1).map(|job| &job.state),
+                Some(JobState::Succeeded { .. })
+            ),
+            "completed job must stay succeeded after skip-relaunch"
+        );
+        assert!(app.jobs.contains_key(&2), "new job must get a fresh id");
+        assert!(app.job_for(&fresh).is_some(), "new job must be enqueued");
+    }
+
+    #[test]
+    fn job_for_uses_latest_attempt_for_same_path() {
+        let mut app = tree_test_app();
+        let path = PathBuf::from("board.brd");
+        app.jobs.insert(
+            1,
+            JobView {
+                input: path.clone(),
+                state: JobState::Succeeded {
+                    output: PathBuf::from("board.html"),
+                    elapsed: Duration::from_millis(1),
+                },
+                stage: None,
+            },
+        );
+        app.jobs.insert(
+            2,
+            JobView {
+                input: path.clone(),
+                state: JobState::Failed {
+                    message: "retry failed".to_owned(),
+                },
+                stage: None,
+            },
+        );
+        assert!(matches!(
+            app.job_for(&path).map(|job| &job.state),
+            Some(JobState::Failed { .. })
+        ));
     }
 
     #[test]
@@ -2248,7 +2302,6 @@ mod tests {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft: String::new(),
@@ -2324,25 +2377,25 @@ mod tests {
     }
 
     #[test]
-    fn probe_outputs_lists_existing_files() {
+    fn probe_outputs_allows_existing_files() {
         let scratch = ScratchDir::new("existing");
-        let first = scratch.path().join("a.html");
+        let first = scratch.path().join("a.brd");
         fs::write(&first, "old").expect("write");
-        let second = scratch.path().join("b.html");
-        let found = probe_outputs(&[first.clone(), second.clone()]).expect("probe");
-        assert_eq!(found, vec![first]);
+        let second = scratch.path().join("b.brd");
+        // 默认覆盖：已存在同名产物不再是错误，预检只看目录。
+        probe_outputs(&[first, second], None).expect("probe");
     }
 
     #[test]
     fn probe_outputs_rejects_missing_or_non_directory_parent() {
         let scratch = ScratchDir::new("parent");
-        let missing = scratch.path().join("no-such-dir/out.html");
-        assert!(probe_outputs(&[missing]).is_err());
+        let missing = scratch.path().join("no-such-dir/a.brd");
+        assert!(probe_outputs(&[missing], None).is_err());
 
         let blocker = scratch.path().join("blocker");
         fs::write(&blocker, "not a dir").expect("write");
-        let invalid = blocker.join("out.html");
-        assert!(probe_outputs(&[invalid]).is_err());
+        let invalid = blocker.join("a.brd");
+        assert!(probe_outputs(&[invalid], None).is_err());
     }
 
     #[test]
@@ -2408,7 +2461,6 @@ mod tests {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft: String::new(),
@@ -2451,7 +2503,6 @@ mod tests {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft: String::new(),
@@ -2536,7 +2587,7 @@ mod tests {
     }
 
     #[test]
-    fn add_paths_inspects_headers_including_unknown_boards() {
+    fn add_paths_inspects_headers_and_rejects_unknown_boards() {
         let scratch = ScratchDir::new("meta");
         let known = scratch.path().join("known.brd");
         let mut bytes = vec![0u8; 0x300];
@@ -2568,7 +2619,6 @@ mod tests {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft: String::new(),
@@ -2580,12 +2630,15 @@ mod tests {
         assert_eq!(seen.format, BoardFormat::Allegro);
         assert_eq!(seen.version_label(), "17.2");
         assert_eq!(seen.unit_label(), "mm");
-        let seen = app.infos.get(&unknown).expect("unknown metadata");
-        assert_eq!(seen.format, BoardFormat::Unknown);
-        assert_eq!(
-            meta_text(seen.unit_label()).text(),
-            crate::i18n::tr("common.unknown")
+        assert!(
+            !app.inputs.contains(&unknown),
+            "unknown board must not be queued"
         );
+        assert!(app.infos.get(&unknown).is_none());
+        assert!(app
+            .notices
+            .iter()
+            .any(|note| note.title.contains(&unknown.to_string_lossy().into_owned())));
     }
 
     #[test]
@@ -2611,7 +2664,6 @@ mod tests {
             close_confirm: false,
             closing: false,
             close_cmd_sent: false,
-            overwrite: None,
             reconvert: None,
             notices: VecDeque::new(),
             fields_draft: String::new(),

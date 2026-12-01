@@ -1035,7 +1035,7 @@ function recalcLayerScale(layerdict, width, height) {
   }
   layerdict.transform.y = -((bbox.maxy + bbox.miny) * scalefactor - height) * 0.5;
   for (var c of ["bg", "fab", "silk", "highlight"]) {
-    canvas = layerdict[c];
+    var canvas = layerdict[c];
     // 赋值即使同值也会清空位图并重新分配缓冲；滑块拖动每帧都会走到这里。
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -1576,6 +1576,19 @@ function handleMouseClick(e, layerdict) {
       // 渲染图层左键单击空白：取消当前器件选中（BOM 行勾选由 markedFootprints 管理，不受影响）。
       IBOM.events.emit("clearSelection");
     }
+  }
+}
+
+// pointercancel 与 pointerleave 语义不同：取消时即使持有 pointer capture 也必须
+// 无条件清理，否则框选/平移状态残留，后续 move 会被误判为拖拽。
+function handlePointerCancel(e, layerdict) {
+  e.preventDefault();
+  e.stopPropagation();
+  delete layerdict.pointerStates[e.pointerId];
+  hideMarquee(layerdict);
+  e.currentTarget.style.cursor = "";
+  if (!IBOM.state.settings.redrawOnDrag) {
+    renderNow(_renderKey(layerdict), "full");
   }
 }
 
@@ -2592,7 +2605,9 @@ function addMouseHandlers(div, layerdict) {
   var pointerleave = function(e) {
     handlePointerLeave(e, layerdict);
   }
-  div.addEventListener("pointercancel", pointerleave);
+  div.addEventListener("pointercancel", function (e) {
+    handlePointerCancel(e, layerdict);
+  });
   div.addEventListener("pointerleave", pointerleave);
   div.addEventListener("pointerout", pointerleave);
 

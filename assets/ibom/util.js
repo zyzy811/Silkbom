@@ -111,7 +111,13 @@ function saveBomTable(output, btn) {
   for (var node of IBOM.bom.bomhead.childNodes[0].childNodes) {
     if (node.firstChild) {
       var name = node.firstChild.nodeValue ?? "";
-      text += (output == 'csv' ? `"${name.replace(/\"/g, '\"\"')}"` : name);
+      if (output == 'csv') {
+        // 列名可自定义，表头与数据格同样需要阻断公式注入。
+        if (/^[=+\-@\t\r]/.test(name)) name = "'" + name;
+        text += `"${name.replace(/\"/g, '\"\"')}"`;
+      } else {
+        text += name;
+      }
     }
     if (node != IBOM.bom.bomhead.childNodes[0].lastChild) {
       text += (output == 'csv' ? ',' : '\t');
@@ -132,6 +138,8 @@ function saveBomTable(output, btn) {
         }
       }
       if (output == 'csv') {
+        // Excel/WPS 把 =+-@ 开头的字符串当公式执行；前置单引号阻断 CSV 注入。
+        if (/^[=+\-@\t\r]/.test(val)) val = "'" + val;
         val = val.replace(/\"/g, '\"\"'); // pair of double-quote characters
         if (isNumeric(val) && String(+val) === val) {
           val = +val;                     // use number if it is lossless
@@ -366,6 +374,17 @@ function resetAllSettings() {
 
 function overwriteSettings(newSettings) {
   IBOM.bom.initDone = false;
+  // 导入的设置文件可能来自旧版或被手改；类型不对的字段直接忽略，
+  // 否则后续 .join/.indexOf 会抛错并中断整个初始化。
+  for (var key of ["checkboxes", "columnOrder", "hiddenColumns"]) {
+    if (key in newSettings && !Array.isArray(newSettings[key])) delete newSettings[key];
+  }
+  for (var objKey of ["checkboxStoredRefs", "customColors", "colorEnabled", "netColors"]) {
+    var v = newSettings[objKey];
+    if (objKey in newSettings && (!v || typeof v !== "object" || Array.isArray(v))) {
+      delete newSettings[objKey];
+    }
+  }
   Object.assign(IBOM.state.settings, newSettings);
   // 取消正在防抖的查找：否则旧查询词会在导入后落到新设置上。
   IBOM.bom.updateRefLookup("");
@@ -571,10 +590,8 @@ function initDefaults() {
   IBOM.bom.populateLanguageSeg();
 
   var fields = ["checkboxes", "Assembly", "References"].concat(config.fields).concat(["Quantity"]);
-  var hcols = JSON.parse(IBOM.storage.read("hiddenColumns"));
-  if (hcols === null) {
-    hcols = [];
-  }
+  var hcols = IBOM.storage.readJson("hiddenColumns", []);
+  if (!Array.isArray(hcols)) hcols = [];
   IBOM.state.settings.hiddenColumns = hcols.filter(e => fields.includes(e));
   document.getElementById("reflookup").disabled = IBOM.state.settings.hiddenColumns.includes("References");
 
@@ -585,8 +602,8 @@ function initDefaults() {
   IBOM.state.settings.canvasSplitRatio = canvasRatio === null
     ? config.canvas_split_ratio : parseFloat(canvasRatio);
 
-  var cord = JSON.parse(IBOM.storage.read("columnOrder"));
-  if (cord === null) {
+  var cord = IBOM.storage.readJson("columnOrder", null);
+  if (cord === null || !Array.isArray(cord)) {
     cord = fields;
   } else {
     cord = cord.filter(e => fields.includes(e));
@@ -616,7 +633,7 @@ function initDefaults() {
 
   // 自定义画布颜色：先回读 state，再 inline 覆盖 token，最后挂载侧栏色块。
   // 旧格式是扁平 {--var: color}，迁移为深浅两桶共享同一值。
-  var storedColors = JSON.parse(IBOM.storage.read("customColors"));
+  var storedColors = IBOM.storage.readJson("customColors", null);
   if (storedColors && typeof storedColors === "object" && !Array.isArray(storedColors)) {
     if (storedColors.light && storedColors.dark) {
       IBOM.state.settings.customColors = storedColors;
@@ -627,7 +644,7 @@ function initDefaults() {
       };
     }
   }
-  var storedEnabled = JSON.parse(IBOM.storage.read("colorEnabled"));
+  var storedEnabled = IBOM.storage.readJson("colorEnabled", null);
   if (storedEnabled && typeof storedEnabled === "object" && !Array.isArray(storedEnabled)) {
     IBOM.state.settings.colorEnabled = storedEnabled;
   }
@@ -651,7 +668,9 @@ function initDefaults() {
   });
   initBooleanSetting("offsetBackRotation", config.offset_back_rotation, "offsetBackRotationCheckbox", IBOM.render.setOffsetBackRotation);
 
-  IBOM.state.settings.netColors = JSON.parse(IBOM.storage.read("netColors")) || {};
+  var storedNetColors = IBOM.storage.readJson("netColors", {});
+  IBOM.state.settings.netColors = (storedNetColors && typeof storedNetColors === "object"
+    && !Array.isArray(storedNetColors)) ? storedNetColors : {};
 }
 
   // 对外 API：ibom.js / ibom.html 经 IBOM.util.* 调用。

@@ -812,10 +812,15 @@ function createGutter(container, key, setRatio) {
       scheduleRefsBadges();  // 列宽变了，+N 徽标要跟着重测
     }
 
-    function onUp(ev) {
+    function cleanup() {
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
       gutter.classList.remove("dragging");
+    }
+
+    function onUp(ev) {
+      cleanup();
       // 提交最终比例。
       var r = container.getBoundingClientRect();
       var row2 = isRow();
@@ -829,8 +834,12 @@ function createGutter(container, key, setRatio) {
       updateRefsBadges();
     }
 
+    // pointercancel 没有提交语义：只清理，不写比例。
+    function onCancel() { cleanup(); }
+
     document.addEventListener("pointermove", onMove);
     document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onCancel);
   }
 
   // 双击复位到默认对半分栏（与 Ant Splitter onDraggerDoubleClick 的
@@ -900,12 +909,15 @@ function setCheckboxAndNotify(checkbox, checked) {
 }
 
 function toggleBomCheckbox(bomrowid, checkboxnum) {
-  if (!bomrowid || checkboxnum > IBOM.state.settings.checkboxes.length) {
+  // Alt+1..9 是 1-based 快捷键。
+  if (!bomrowid || checkboxnum < 1 || checkboxnum > IBOM.state.settings.checkboxes.length) {
     return;
   }
   var bomrow = document.getElementById(bomrowid);
-  var childNum = checkboxnum + IBOM.state.settings.columnOrder.indexOf("checkboxes");
-  var checkbox = bomrow.childNodes[childNum].childNodes[0];
+  if (!bomrow) return;
+  // 隐藏列不进 DOM，固定 childNodes 索引会落到别的列；按类型选择器取第 N 个勾选框。
+  var checkbox = bomrow.querySelectorAll("td.bom-checkbox input")[checkboxnum - 1];
+  if (!checkbox) return;
   setCheckboxAndNotify(checkbox, !checkbox.checked);
 }
 
@@ -919,8 +931,9 @@ function checkBomCheckbox(bomrowid, checkboxname) {
     return;
   }
   var bomrow = document.getElementById(bomrowid);
-  var childNum = checkboxnum + 1 + IBOM.state.settings.columnOrder.indexOf("checkboxes");
-  var checkbox = bomrow.childNodes[childNum].childNodes[0];
+  if (!bomrow) return;
+  var checkbox = bomrow.querySelectorAll("td.bom-checkbox input")[checkboxnum];
+  if (!checkbox) return;
   setCheckboxAndNotify(checkbox, true);
 }
 
@@ -1074,7 +1087,8 @@ function prepCheckboxes() {
   for (var checkbox of IBOM.state.settings.checkboxes) {
     var tr = document.createElement("TR");
     var td = document.createElement("TD");
-    td.innerHTML = checkbox;
+    // 自定义列名来自设置文件/localStorage，必须走 textContent 防 XSS。
+    td.textContent = checkbox;
     tr.appendChild(td);
     td = document.createElement("TD");
     td.id = "checkbox-stats-" + checkbox;

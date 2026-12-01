@@ -8,10 +8,10 @@ use std::sync::Mutex;
 use silkbom::format::LengthUnit;
 use silkbom::html::config::HtmlConfig;
 use silkbom::html::template::Template;
-use silkbom::pipeline::{BoardSource, Event, Pipeline};
+use silkbom::pipeline::{BoardSource, Event, LoadedBoard, Pipeline};
 
 use super::args::{GlobalArgs, ProgressMode};
-use super::commands::drop_output_path;
+use super::commands::{drop_output_path, with_source_sha};
 use super::logging::{emit_event, error_json_line, CliError, LogSink};
 
 type BatchSlot = (Vec<Event>, silkbom::error::Result<String>);
@@ -67,18 +67,20 @@ pub(crate) fn detect_drop(raw: &[String]) -> bool {
 fn convert_batch(
     sources: Vec<BoardSource>,
     template: &Template,
-    config: &HtmlConfig,
+    configs: &[HtmlConfig],
     jobs: usize,
 ) -> Vec<BatchSlot> {
     let len = sources.len();
+    debug_assert_eq!(configs.len(), len, "one config per board (source_sha16)");
     let slots: Mutex<Vec<Option<BatchSlot>>> = Mutex::new((0..len).map(|_| None).collect());
     let chunk_size = len.div_ceil(jobs);
     std::thread::scope(|scope| {
         for (chunk_index, chunk) in sources.chunks(chunk_size).enumerate() {
             let slots = &slots;
             let base = chunk_index * chunk_size;
+            let configs = &configs[base..base + chunk.len()];
             scope.spawn(move || {
-                for (offset, source) in chunk.iter().enumerate() {
+                for (offset, (source, config)) in chunk.iter().zip(configs).enumerate() {
                     let events = std::cell::RefCell::new(Vec::new());
                     let result = {
                         let sink = |event: Event| events.borrow_mut().push(event);
@@ -140,24 +142,31 @@ pub(crate) fn cmd_drop(
         }
     }
     let template = Template::load(None)?;
-    let sources = boards
+    // 每块板只读一次：摘要与解析来自同一份字节快照，避免预读摘要与实际解析
+    // 之间被重存导致身份漂移。
+    let loaded = boards
         .iter()
-        .map(|b| BoardSource::from_path(b, LengthUnit::Nm).map(|s| s.with_output_unit(global.unit)))
+        .map(|b| {
+            LoadedBoard::read(b, LengthUnit::Nm)
+                .map(|item| (item.source.with_output_unit(global.unit), item.digest))
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    let results = convert_batch(
-        sources,
-        &template,
-        &HtmlConfig::default(),
-        global.jobs as usize,
-    );
+    let digests: Vec<[u8; 32]> = loaded.iter().map(|(_, d)| *d).collect();
+    let sources: Vec<BoardSource> = loaded.into_iter().map(|(s, _)| s).collect();
+    // 每个任务的 config 都带自己的 source_sha16；convert_batch 用 per-slot config。
+    let configs = digests
+        .iter()
+        .map(|d| with_source_sha(HtmlConfig::default(), d))
+        .collect::<Vec<_>>();
+    let results = convert_batch(sources, &template, &configs, global.jobs as usize);
     let mut failures = 0usize;
-    for (board, (events, result)) in boards.iter().zip(results) {
+    for ((board, digest), (events, result)) in boards.iter().zip(&digests).zip(results) {
         for event in events {
             emit_event(event, global.progress);
         }
         match result {
             Ok(html_text) => {
-                let out = drop_output_path(board);
+                let out = drop_output_path(board, digest);
                 if let Err(e) = fs::write(&out, html_text) {
                     report_drop_failure(
                         &format!("{}: write {}: {}", board.display(), out.display(), e),

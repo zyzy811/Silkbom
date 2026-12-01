@@ -20,6 +20,7 @@ fn failure_is_a_state_message_and_an_error_log_record() {
     let state_rx = runner.state_rx();
     let log_rx = runner.log_rx();
 
+    // 入队前置校验由 GUI 层负责；Runner 直接让 worker 在读文件时报错。
     let id = runner.enqueue([missing])[0];
 
     let mut states = Vec::new();

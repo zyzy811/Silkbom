@@ -70,7 +70,8 @@ pub fn assert_cli_parity(root: &Path, input: &Path, config: &HtmlConfig, tag: &s
     };
     eprintln!("[{tag}] CLI binary: {}", cli.display());
 
-    let file_name = format!("{}.html", silkbom::artifact::artifact_stem(input));
+    let digest = silkbom::hash::sha256_file(input).expect("hash input for parity");
+    let file_name = format!("{}.html", silkbom::artifact::artifact_stem(input, &digest));
 
     // GUI 侧：同一配置 + 输出重定向到临时目录。
     let gui_tmp = TempDir::new("cli-parity-gui");

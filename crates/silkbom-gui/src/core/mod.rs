@@ -68,9 +68,9 @@ impl Default for ConvertOptions {
 impl ConvertOptions {
     /// 与 CLI 拖放路径一致：同目录同 stem + 稳定 8 位后缀，扩展名改为 `.html`；
     /// 指定输出目录时改为 `<dir>/<stem>_<8hex>.html`。stem 保留原始大小写。
-    /// 后缀来自核心产物命名模块，覆盖预检与实际写入因此始终指向同一路径。
-    pub fn output_path_for(input: &Path, output_dir: Option<&Path>) -> PathBuf {
-        silkbom::artifact::output_path(input, "html", output_dir)
+    /// 后缀由执行时单次读取得到的源文件摘要生成，与内容严格同源。
+    pub fn output_path_for(input: &Path, output_dir: Option<&Path>, digest: &[u8; 32]) -> PathBuf {
+        silkbom::artifact::output_path(input, "html", output_dir, digest)
     }
 }
 

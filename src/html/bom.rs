@@ -3,7 +3,7 @@
 //!
 //! Output shape matches what `ibom.js` consumes on `pcbdata.bom`:
 //!   { both: [[ [ref, index], ... ], ...], skipped: [i, ...],
-//!     fields: { index: [field values in show_fields order] },
+//!     fields: { index: [field values in `fields` array order] },
 //!     F: [...], B: [...] }
 //!
 //! Deliberate divergences (better, not copied):
@@ -22,17 +22,19 @@ use crate::ibom::Component;
 use super::value::component_value;
 
 /// The `bom` object injected into `pcbdata`.
-pub fn generate_bom(components: &[Component]) -> Value {
+///
+/// `fields` is the same array injected into `config.fields`; the BOM row slots
+/// follow it exactly so frontend `config.fields.indexOf(name)` always resolves
+/// to the right column. Empty/unknown names still occupy a slot (blank value),
+/// keeping every row the same width as `config.fields`.
+pub fn generate_bom(components: &[Component], fields: &[String]) -> Value {
     if components.is_empty() {
         return Value::Null;
     }
 
-    // Upstream default show/group fields. HtmlConfig.fields is injected into
-    // `///CONFIG///` for the frontend, but the Rust BOM builder deliberately
-    // keeps the default pair here: upstream has a separate `group_fields`
-    // setting that this config schema does not expose yet. Extending it is a
-    // schema/golden change, not a refactor cleanup.
-    let show_fields = ["Value", "Footprint"];
+    // Grouping stays on the stable Value/Footprint pair (upstream's
+    // `group_fields` is not exposed by HtmlConfig); only the *displayed* column
+    // order follows `fields`. This keeps group keys identical across configs.
     let group_fields = ["Value", "Footprint"];
 
     let mut skipped: Vec<u64> = Vec::new();
@@ -49,14 +51,14 @@ pub fn generate_bom(components: &[Component]) -> Value {
             continue;
         }
 
-        let mut fields: Vec<Value> = Vec::new();
+        let mut values: Vec<Value> = Vec::new();
         let mut group_key = String::new();
 
-        for field in &show_fields {
-            match *field {
+        for field in fields {
+            match field.as_str() {
                 "Value" => {
                     let val = &comp.val;
-                    fields.push(Value::String(val.clone()));
+                    values.push(Value::String(val.clone()));
                     if group_fields.contains(&"Value") {
                         let (nv, unit) = component_value(val, &refdes);
                         group_key.push_str(&nv);
@@ -67,7 +69,7 @@ pub fn generate_bom(components: &[Component]) -> Value {
                 }
                 "Footprint" => {
                     let fp_name = &comp.footprint;
-                    fields.push(Value::String(fp_name.clone()));
+                    values.push(Value::String(fp_name.clone()));
                     if group_fields.contains(&"Footprint") {
                         group_key.push_str(fp_name);
                         group_key.push('\u{1f}');
@@ -78,14 +80,14 @@ pub fn generate_bom(components: &[Component]) -> Value {
                     }
                 }
                 other => {
-                    // P0: extra_fields not yet wired (no show_fields beyond V/FP).
+                    // P0: extra_fields not yet wired (only Value/Footprint have data).
                     let _ = other;
-                    fields.push(Value::String(String::new()));
+                    values.push(Value::String(String::new()));
                 }
             }
         }
 
-        index_to_fields.insert(idx, fields);
+        index_to_fields.insert(idx, values);
 
         let gi = match group_index.get(&group_key) {
             Some(&g) => g,
@@ -136,19 +138,23 @@ pub fn generate_bom(components: &[Component]) -> Value {
     // component to the first member's value. Group keys use the normalized
     // numeric form, so `0.1uF` and `100n` share a row but would otherwise
     // display two different values in the fields table.
-    const VALUE_COLUMN: usize = 0; // show_fields[0] == "Value"
+    // Resolve by field name, not by slot: the display order may put Footprint
+    // first when `fields` is reordered. Missing Value column => no normalisation.
+    let value_column = fields.iter().position(|f| f == "Value");
     for (_, refs) in &part_groups {
         let Some((_, first_idx)) = refs.first() else {
             continue;
         };
-        let canonical = index_to_fields
-            .get(first_idx)
-            .and_then(|v| v.get(VALUE_COLUMN))
-            .cloned();
-        if let Some(canonical) = canonical {
+        let canonical = value_column.and_then(|col| {
+            index_to_fields
+                .get(first_idx)
+                .and_then(|v| v.get(col))
+                .cloned()
+        });
+        if let (Some(col), Some(canonical)) = (value_column, canonical) {
             for (_, idx) in refs.iter().skip(1) {
                 if let Some(vals) = index_to_fields.get_mut(idx) {
-                    if let Some(slot) = vals.get_mut(VALUE_COLUMN) {
+                    if let Some(slot) = vals.get_mut(col) {
                         *slot = canonical.clone();
                     }
                 }
@@ -268,5 +274,33 @@ mod tests {
         assert_eq!(natural_cmp("R1", "R2"), std::cmp::Ordering::Less);
         assert_eq!(natural_cmp("R10", "R2"), std::cmp::Ordering::Greater);
         assert_eq!(natural_cmp("C1", "C1"), std::cmp::Ordering::Equal);
+    }
+
+    fn component(refdes: &str, val: &str, fp: &str) -> Component {
+        Component {
+            extra_fields: None,
+            footprint: fp.to_string(),
+            layer: "F".to_string(),
+            refdes: refdes.to_string(),
+            val: val.to_string(),
+        }
+    }
+
+    /// BOM row slots must follow the exact `fields` array passed by HtmlConfig,
+    /// so frontend `config.fields.indexOf(name)` always resolves to that slot.
+    #[test]
+    fn fields_follow_config_order() {
+        let comps = [component("U1", "OPA388", "SSOP-8")];
+        let default = vec!["Value".to_string(), "Footprint".to_string()];
+        let bom = generate_bom(&comps, &default);
+        let row = bom.pointer("/fields/0").unwrap().as_array().unwrap();
+        assert_eq!(row[0], Value::String("OPA388".to_string()));
+        assert_eq!(row[1], Value::String("SSOP-8".to_string()));
+
+        let reversed = vec!["Footprint".to_string(), "Value".to_string()];
+        let bom = generate_bom(&comps, &reversed);
+        let row = bom.pointer("/fields/0").unwrap().as_array().unwrap();
+        assert_eq!(row[0], Value::String("SSOP-8".to_string()));
+        assert_eq!(row[1], Value::String("OPA388".to_string()));
     }
 }

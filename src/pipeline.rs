@@ -136,9 +136,41 @@ impl BoardSource {
 
     /// Read a board from disk into memory. This is the only I/O in the module.
     pub fn from_path(path: &Path, unit: LengthUnit) -> Result<Self> {
-        let bytes = std::fs::read(path)
-            .map_err(|e| Error::io(format!("read {}: {}", path.display(), e)))?;
-        Ok(Self::from_bytes(bytes, path.to_path_buf(), unit))
+        Ok(Self::from_bytes(
+            read_board_bytes(path)?,
+            path.to_path_buf(),
+            unit,
+        ))
+    }
+}
+
+fn read_board_bytes(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(|e| Error::io(format!("read {}: {}", path.display(), e)))
+}
+
+/// 单次读取的全部产物：解析源、内容摘要、头部前缀。
+///
+/// 转换主链路（CLI 与 GUI）统一走这里：摘要与解析基于**同一份字节快照**，
+/// 排队期间源文件被重存也不会出现“旧身份 + 新内容”。`header` 保留前
+/// 1 KiB 供 `probe_bytes` 使用，省掉 worker 的第二次头部读取。
+#[derive(Debug, Clone)]
+pub struct LoadedBoard {
+    pub source: BoardSource,
+    pub digest: [u8; 32],
+    pub header: Vec<u8>,
+}
+
+impl LoadedBoard {
+    /// 读取一次文件，同时产出摘要与可解析的源。
+    pub fn read(path: &Path, unit: LengthUnit) -> Result<Self> {
+        let bytes = read_board_bytes(path)?;
+        let digest = crate::hash::sha256_bytes(&bytes);
+        let header = bytes[..bytes.len().min(0x400)].to_vec();
+        Ok(Self {
+            source: BoardSource::from_bytes(bytes, path.to_path_buf(), unit),
+            digest,
+            header,
+        })
     }
 }
 
@@ -398,6 +430,22 @@ mod tests {
         assert!(warnings.iter().any(|m| m.contains("--unit auto")));
         // Fallback must be mm, i.e. the historical IBOM domain.
         assert_eq!(projected.ibom.pcbdata.edges_bbox.maxx, 0.0);
+    }
+
+    #[test]
+    fn loaded_board_shares_one_snapshot_for_digest_and_parse() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let input = root.join("data/samples/Allegro/17.2/nixie/nixie.brd");
+        let loaded = LoadedBoard::read(&input, LengthUnit::Nm).expect("read once");
+        let bytes = std::fs::read(&input).expect("read for assertion");
+        assert_eq!(loaded.source.bytes, bytes);
+        assert_eq!(loaded.digest, crate::hash::sha256_bytes(&bytes));
+        assert_eq!(
+            loaded.digest,
+            crate::hash::sha256_file(&input).expect("stream")
+        );
+        assert_eq!(loaded.header, bytes[..bytes.len().min(0x400)].to_vec());
+        assert!(crate::probe::probe_bytes(&loaded.header).is_ok());
     }
 
     #[test]

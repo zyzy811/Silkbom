@@ -12,11 +12,12 @@ use serde::Serialize;
 
 use silkbom::error::Error as LibError;
 use silkbom::format::{LengthUnit, OutputUnit};
+use silkbom::hash::{hex_prefix, sha256_bytes};
 use silkbom::html::config::HtmlConfig;
 use silkbom::html::template::Template;
 use silkbom::ibom::IbomDoc;
 use silkbom::ir::BoardIr;
-use silkbom::pipeline::{BoardSource, Event, Pipeline};
+use silkbom::pipeline::{BoardSource, Event, LoadedBoard, Pipeline};
 
 use super::args::{
     ConvertArgs, GlobalArgs, InfoArgs, ParseArgs, PreviewArgs, ProjectArgs, RenderArgs, SamplesArgs,
@@ -118,12 +119,20 @@ pub(crate) fn cmd_project(
     Ok(())
 }
 
+pub(crate) fn with_source_sha(mut config: HtmlConfig, digest: &[u8; 32]) -> HtmlConfig {
+    config.source_sha16 = hex_prefix(digest, 16);
+    config
+}
+
 pub(crate) fn cmd_render(
     args: RenderArgs,
     progress: super::args::ProgressMode,
 ) -> Result<(), CliError> {
-    let config = parse_html_config(args.html_config)?;
-    let text = fs::read_to_string(&args.input)
+    let bytes = fs::read(&args.input)
+        .map_err(|e| CliError::Runtime(format!("read {}: {}", args.input.display(), e)))?;
+    let digest = sha256_bytes(&bytes);
+    let config = with_source_sha(parse_html_config(args.html_config)?, &digest);
+    let text = String::from_utf8(bytes)
         .map_err(|e| CliError::Runtime(format!("read {}: {}", args.input.display(), e)))?;
     let doc: serde_json::Value = serde_json::from_str(&text).map_err(LibError::from)?;
     let template = Template::load(args.template_dir.as_deref())?;
@@ -143,9 +152,11 @@ fn run_preview(
     config: &HtmlConfig,
     progress: super::args::ProgressMode,
 ) -> Result<(), CliError> {
-    let source = BoardSource::from_path(board, unit)?.with_output_unit(output_unit);
+    let loaded = LoadedBoard::read(board, unit)?;
+    let source = loaded.source.with_output_unit(output_unit);
     let template = Template::load(tpl_path)?;
-    let rendered = with_pipeline(progress, |p| p.board_to_html(source, &template, config))?;
+    let config = with_source_sha(config.clone(), &loaded.digest);
+    let rendered = with_pipeline(progress, |p| p.board_to_html(source, &template, &config))?;
     fs::write(html, rendered)
         .map_err(|e| CliError::Runtime(format!("write {}: {}", html.display(), e)))?;
     println!("silkbom preview -> {}", html.display());
@@ -171,8 +182,8 @@ pub(crate) fn cmd_preview(
 }
 
 /// Same directory, stable 8-hex suffix, `.html` extension — the drag-and-drop contract.
-pub(crate) fn drop_output_path(board: &Path) -> PathBuf {
-    silkbom::artifact::output_path(board, "html", None)
+pub(crate) fn drop_output_path(board: &Path, digest: &[u8; 32]) -> PathBuf {
+    silkbom::artifact::output_path(board, "html", None, digest)
 }
 
 /// One stop point of `convert`. Only its product is materialised; everything
@@ -247,14 +258,13 @@ fn parse_stages(
 }
 
 /// Default output path: shared stable-suffix naming with the GUI.
-fn convert_output_path(input: &Path, extension: &str) -> PathBuf {
-    silkbom::artifact::output_path(input, extension, None)
+fn convert_output_path(input: &Path, extension: &str, digest: &[u8; 32]) -> PathBuf {
+    silkbom::artifact::output_path(input, extension, None, digest)
 }
 
-fn product_from_board(
+fn product_from_source(
     pipeline: &Pipeline<'_>,
-    input: &Path,
-    unit: LengthUnit,
+    source: BoardSource,
     output_unit: OutputUnit,
     last: silkbom::pipeline::Stage,
     template_dir: Option<&Path>,
@@ -262,7 +272,6 @@ fn product_from_board(
 ) -> Result<ConvertProduct, CliError> {
     use silkbom::pipeline::Stage;
 
-    let source = BoardSource::from_path(input, unit)?.with_output_unit(output_unit);
     let ir = pipeline.parse(source)?;
     if last == Stage::Parse {
         return Ok(ConvertProduct::Ir(Box::new(ir)));
@@ -279,13 +288,11 @@ fn product_from_board(
 
 fn product_from_ibom(
     pipeline: &Pipeline<'_>,
-    input: &Path,
+    text: &str,
     template_dir: Option<&Path>,
     config: &HtmlConfig,
 ) -> Result<ConvertProduct, CliError> {
-    let text = fs::read_to_string(input)
-        .map_err(|e| CliError::Runtime(format!("read {}: {}", input.display(), e)))?;
-    let doc: serde_json::Value = serde_json::from_str(&text).map_err(LibError::from)?;
+    let doc: serde_json::Value = serde_json::from_str(text).map_err(LibError::from)?;
     let template = Template::load(template_dir)?;
     Ok(ConvertProduct::Html(
         pipeline.render_ibom(doc, &template, config)?,
@@ -308,23 +315,33 @@ pub(crate) fn cmd_convert(args: ConvertArgs, global: &GlobalArgs) -> Result<(), 
     let plan = Pipeline::plan(kind);
     let stages = parse_stages(args.stages, &plan)?;
     let template_dir = args.template_dir.as_deref();
-    let product = match kind {
+    // 两种输入都只读一次：摘要与解析/渲染来自同一份字节快照。
+    let (product, digest) = match kind {
         SourceKind::Board => {
+            let loaded = LoadedBoard::read(input, unit)?;
+            let source = loaded.source.with_output_unit(global.unit);
+            let config = with_source_sha(config, &loaded.digest);
             let last = stages
                 .last()
                 .copied()
                 .ok_or_else(|| CliError::Usage("--stages must not be empty".to_owned()))?;
-            product_from_board(
-                &pipeline,
-                input,
-                unit,
-                global.unit,
-                last,
-                template_dir,
-                &config,
-            )?
+            let product =
+                product_from_source(&pipeline, source, global.unit, last, template_dir, &config)?;
+            (product, loaded.digest)
         }
-        SourceKind::Ibom => product_from_ibom(&pipeline, input, template_dir, &config)?,
+        SourceKind::Ibom => {
+            // IBOM JSON 同样只读一次：摘要与 JSON 文本来自同一份字节。
+            let bytes = fs::read(input)
+                .map_err(|e| CliError::Runtime(format!("read {}: {}", input.display(), e)))?;
+            let digest = sha256_bytes(&bytes);
+            let config = with_source_sha(config, &digest);
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|e| CliError::Runtime(format!("read {}: {}", input.display(), e)))?;
+            (
+                product_from_ibom(&pipeline, text, template_dir, &config)?,
+                digest,
+            )
+        }
     };
 
     let extension = product.extension();
@@ -338,7 +355,7 @@ pub(crate) fn cmd_convert(args: ConvertArgs, global: &GlobalArgs) -> Result<(), 
     }
     let out = args
         .out
-        .unwrap_or_else(|| convert_output_path(input, extension));
+        .unwrap_or_else(|| convert_output_path(input, extension, &digest));
     let file = fs::File::create(&out)
         .map_err(|e| CliError::Runtime(format!("create {}: {}", out.display(), e)))?;
     let mut writer = BufWriter::new(file);
@@ -501,8 +518,9 @@ mod tests {
             ("board.json", "html", "board"),
             ("C:/a b/x y.BRD", "ibom.json", "x y"),
         ];
+        let digest = [0x12u8; 32];
         for (input, extension, stem) in cases {
-            let path = convert_output_path(Path::new(input), extension);
+            let path = convert_output_path(Path::new(input), extension, &digest);
             assert_eq!(path.parent(), Path::new(input).parent());
             let name = path.file_name().unwrap().to_string_lossy();
             let rest = name
@@ -512,10 +530,18 @@ mod tests {
             assert_eq!(digits.len(), 8);
             assert!(digits.bytes().all(|b| b.is_ascii_hexdigit()));
             assert_eq!(got_extension, extension);
-            assert_eq!(path, convert_output_path(Path::new(input), extension));
+            assert_eq!(
+                path,
+                convert_output_path(Path::new(input), extension, &digest)
+            );
         }
-        let suffixed = convert_output_path(Path::new("board_9f3a2c17.brd"), "html");
-        assert_eq!(suffixed.file_name().unwrap(), "board_9f3a2c17.html");
+        // 只有与真实摘要一致的后缀才剥掉；伪后缀和日期名都要原样保留。
+        let generated = convert_output_path(Path::new("board_12121212.brd"), "html", &digest);
+        assert_eq!(generated.file_name().unwrap(), "board_12121212.html");
+        let fake = convert_output_path(Path::new("board_9f3a2c17.brd"), "html", &digest);
+        assert_eq!(fake.file_name().unwrap(), "board_9f3a2c17_12121212.html");
+        let dated = convert_output_path(Path::new("board_20261201.brd"), "html", &digest);
+        assert_eq!(dated.file_name().unwrap(), "board_20261201_12121212.html");
         assert_eq!(ConvertProduct::Ir(Box::default()).extension(), "ir.json");
         assert_eq!(ConvertProduct::Html("{}".to_owned()).extension(), "html");
         let mut buf = Vec::new();
@@ -534,7 +560,7 @@ mod tests {
             ("C:/a b/x y.brd", "x y"),
         ];
         for (input, stem) in cases {
-            let output = drop_output_path(Path::new(input));
+            let output = drop_output_path(Path::new(input), &[0x34u8; 32]);
             assert_eq!(output.parent(), Path::new(input).parent());
             assert!(output
                 .file_name()

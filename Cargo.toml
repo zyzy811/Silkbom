@@ -2,7 +2,7 @@
 name = "silkbom"
 version.workspace = true
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.88"
 license = "GPL-3.0-only"
 description = "Pure-Rust Allegro BRD parser, BoardIR faithful-core types, and IBOM projection mapper"
 readme = "README.md"
@@ -28,8 +28,11 @@ debug = false
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # CLI arguments (derive API). Replaces the hand-rolled take_option parser;
-# MSRV 1.74 for clap 4.6 stays below the core's 1.87.
+# MSRV 1.74 for clap 4.6 stays below the core's 1.88.
 clap = { version = "4.6", features = ["derive"] }
+# Source-byte SHA-256 for content-addressed artifact names and board identity.
+# 0.11.x auto-detects hardware SHA; pinned like other 0.x deps for stability.
+sha2 = "=0.11.1"
 # Diagnostic facade only. The library never installs a logger; ports decide
 # where records go. `kv` carries stage/offset/type as structured fields.
 log = { version = "0.4", features = ["kv"] }

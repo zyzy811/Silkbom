@@ -74,8 +74,11 @@
   function highlightKeyword(s, keyword) {
     var text = String(s);
     if (!keyword) return escapeHtml(text);
+    var lower = text.toLowerCase();
     var kw = String(keyword).toLowerCase();
-    var parts = text.toLowerCase().split(kw);
+    // 某些字符（如 İ）小写后长度变化，按 kw 长度切原文会错位；跳过高亮。
+    if (lower.length !== text.length) return escapeHtml(text);
+    var parts = lower.split(kw);
     if (parts.length === 1) return escapeHtml(text);
     var r = "";
     var pos = 0;
@@ -112,8 +115,11 @@
         // 前缀限定字段时只匹配该字段；无前缀时匹配所有可见字段。
         if (o.field !== null && o.field !== f) continue;
         if (o.field === null && hidden.indexOf(f) >= 0) continue;
-        var row = values[i] || [];
-        if (String(row[ref[1]]).toLowerCase().indexOf(kw) >= 0) {
+        // values 是 { footprint索引 → [字段值...] }，字段列顺序与 fields 一致。
+        // 行索引取 ref[1]、列索引取 i；不要写反，否则只有 index 0/1 意外命中。
+        var row = values[ref[1]] || [];
+        if (row[i] == null) continue;  // 缺字段不参与匹配，别把 "undefined" 当值
+        if (String(row[i]).toLowerCase().indexOf(kw) >= 0) {
           ok = true;
           break;
         }
@@ -283,7 +289,7 @@
     if (Array.isArray(match)) {
       var unit = inferUnit(match[3], ref);
       var v = parseFloat(match[1]);
-      if (!unit) return null;
+      if (!unit || !isFinite(v)) return null;  // "." 等残缺值不能进比较器（NaN 破坏反对称）
       if (match[2]) v = v * units.getMultiplier(match[2]);
       return { val: v, unit: unit, extra: match[4] };
     }
@@ -291,7 +297,7 @@
     if (Array.isArray(match) && (match[1] || match[4])) {
       unit = inferUnit(match[2], ref);
       v = parseFloat(match[1] + "." + match[4]);
-      if (!unit) return null;
+      if (!unit || !isFinite(v)) return null;
       if (match[3]) v = v * units.getMultiplier(match[3]);
       return { val: v, unit: unit, extra: match[5] };
     }

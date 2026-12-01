@@ -107,7 +107,7 @@ pub fn generate_to_string(
             .unwrap_or(serde_json::Value::Null),
     )
     .map_err(|e| Error::Parse(format!("parse components: {e}")))?;
-    let bom = bom::generate_bom(&components);
+    let bom = bom::generate_bom(&components, &config.fields);
 
     let inner = doc
         .get_mut("pcbdata")
@@ -172,7 +172,7 @@ pub fn generate_from_doc_to_string(
     template: &Template,
     config: &HtmlConfig,
 ) -> Result<String> {
-    let bom = bom::generate_bom(&doc.components);
+    let bom = bom::generate_bom(&doc.components, &config.fields);
 
     // The pad payload is a first-class projection field; the renderer only
     // serialises it. Kept before the `pcbdata` move below.

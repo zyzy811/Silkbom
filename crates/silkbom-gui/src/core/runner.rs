@@ -13,8 +13,9 @@ use crossbeam_channel::{bounded, select, unbounded, Receiver, Sender};
 use log::{Level, Log, Record};
 use silkbom::error::{Error, Result};
 use silkbom::format::{LengthUnit, OutputUnit};
+use silkbom::hash::hex_prefix;
 use silkbom::html::template::Template;
-use silkbom::pipeline::{BoardSource, Event, Pipeline};
+use silkbom::pipeline::{Event, LoadedBoard, Pipeline};
 
 use super::{
     format_elapsed, job_label, CancelToken, ConvertOptions, GuiLogger, JobId, JobState, LogRecord,
@@ -25,6 +26,7 @@ const PROGRESS_CAP: usize = 256;
 const LOG_CAP: usize = 5000;
 const LOG_TARGET: &str = "silkbom_gui::runner";
 
+/// 队列只携带路径。摘要在任务真正执行时与解析共用同一次文件读取。
 type WorkItem = (JobId, PathBuf);
 
 /// 拥有工作线程与转发线程的任务执行器。`Drop` 会先取消再 join，不泄漏线程。
@@ -49,20 +51,32 @@ impl Runner {
     /// [`Runner::with_log_sender`] 与全局 logger 共用外部通道。
     pub fn new(options: ConvertOptions) -> Result<Self> {
         let (log_tx, log_rx) = bounded::<LogRecord>(LOG_CAP);
-        Self::build(options, log_tx, log_rx)
+        Self::build(options, log_tx, log_rx, 1)
     }
 
     /// 使用外部日志通道构造 Runner，使全局 `GuiLogger` 与 worker 日志
     /// 汇入同一个 bounded 通道。此构造器的 `log_rx()` 返回空接收端，
     /// 调用方应持有外部 `Receiver<LogRecord>` 读取日志。
     pub fn with_log_sender(options: ConvertOptions, log_tx: Sender<LogRecord>) -> Result<Self> {
-        Self::build(options, log_tx, crossbeam_channel::never())
+        Self::build(options, log_tx, crossbeam_channel::never(), 1)
+    }
+
+    /// 与 [`Self::with_log_sender`] 相同，但指定首个任务 ID。
+    /// GUI 每轮新建 Runner，需从上一轮最大 ID 之后续号，否则新任务会覆盖
+    /// 旧任务的队列记录（跳过已完成后，已完成项变成未完成）。
+    pub fn with_log_sender_from(
+        options: ConvertOptions,
+        log_tx: Sender<LogRecord>,
+        first_job_id: JobId,
+    ) -> Result<Self> {
+        Self::build(options, log_tx, crossbeam_channel::never(), first_job_id)
     }
 
     fn build(
         options: ConvertOptions,
         log_tx: Sender<LogRecord>,
         log_rx: Receiver<LogRecord>,
+        first_job_id: JobId,
     ) -> Result<Self> {
         let template = Arc::new(Template::load(options.template_dir.as_deref())?);
         let (state_tx, state_rx) = unbounded::<UiMessage>();
@@ -119,7 +133,7 @@ impl Runner {
             shutdown_tx,
             tokens,
             pending,
-            next_id: AtomicU64::new(1),
+            next_id: AtomicU64::new(first_job_id),
             workers,
             forwarder: Some(forwarder),
             stopped: false,
@@ -128,6 +142,9 @@ impl Runner {
 
     /// 先投递 Added/Queued，再累计 pending，最后投递工作项；
     /// 保证最后一个任务完成时 pending 归零只发一次 `FinishedAll`。
+    ///
+    /// 只投递路径；摘要在 worker 执行该任务时随解析一次性读出，避免整批
+    /// 文件在点击开始时同步扫描，也让身份与内容来自同一快照。
     pub fn enqueue<I: IntoIterator<Item = PathBuf>>(&self, inputs: I) -> Vec<JobId> {
         let inputs: Vec<PathBuf> = inputs.into_iter().collect();
         if inputs.is_empty() {
@@ -309,41 +326,48 @@ fn run_job(
     };
     let pipeline = Pipeline::new(&sink, cancel);
 
-    let html_config = options.html_config.clone();
-    // Read board version/unit from the header before converting. Probe only
-    // touches the first 1 KB, so this adds no measurable cost; a bad header is
-    // left to the real parse stage to report, so probe never fails a job.
-    if let Ok(meta) = silkbom::probe::probe(input) {
-        logger.log(
-            &Record::builder()
-                .args(format_args!(
-                    "board: Allegro {} {}/{}",
-                    meta.version.label(),
-                    meta.units.as_str(),
-                    meta.unit_divisor
-                ))
-                .level(Level::Debug)
-                .target(LOG_TARGET)
-                .build(),
-        );
-        if options.output_unit == OutputUnit::Auto {
+    let mut html_config = options.html_config.clone();
+    // 执行到本任务时才读取源文件一次：摘要、头部探测、解析共享同一份字节，
+    // 排队期间 BRD 被重存也不会出现“旧身份 + 新内容”。
+    let loaded = LoadedBoard::read(input, LengthUnit::Nm);
+    if let Ok(item) = &loaded {
+        // source_sha16 是派生字段，与文件名后缀同源。
+        html_config.source_sha16 = hex_prefix(&item.digest, 16);
+        // 头部字节已在同一次 read 中取得，不再额外开文件；探测只影响日志，
+        // 坏头部留给真正的解析阶段报错，不让探测提前否决任务。
+        if let Ok(meta) = silkbom::probe::probe_bytes(&item.header) {
             logger.log(
                 &Record::builder()
                     .args(format_args!(
-                        "IBOM unit: auto={} (board header)",
-                        meta.auto_unit().label()
+                        "board: Allegro {} {}/{}",
+                        meta.version.label(),
+                        meta.units.as_str(),
+                        meta.unit_divisor
                     ))
                     .level(Level::Debug)
                     .target(LOG_TARGET)
                     .build(),
             );
+            if options.output_unit == OutputUnit::Auto {
+                logger.log(
+                    &Record::builder()
+                        .args(format_args!(
+                            "IBOM unit: auto={} (board header)",
+                            meta.auto_unit().label()
+                        ))
+                        .level(Level::Debug)
+                        .target(LOG_TARGET)
+                        .build(),
+                );
+            }
         }
     }
     let result = (|| -> Result<PathBuf> {
-        let source =
-            BoardSource::from_path(input, LengthUnit::Nm)?.with_output_unit(options.output_unit);
+        let item = loaded?;
+        let source = item.source.with_output_unit(options.output_unit);
         let html = pipeline.board_to_html(source, template, &html_config)?;
-        let output = ConvertOptions::output_path_for(input, options.output_dir.as_deref());
+        let output =
+            ConvertOptions::output_path_for(input, options.output_dir.as_deref(), &item.digest);
         fs::write(&output, html)?;
         Ok(output)
     })();
@@ -388,6 +412,7 @@ mod tests {
     use super::*;
     use silkbom::format::LengthUnit;
     use silkbom::html::config::HtmlConfig;
+    use silkbom::pipeline::BoardSource;
     use std::cell::RefCell;
     use std::path::Path;
 
@@ -409,7 +434,7 @@ mod tests {
             events.borrow().is_empty(),
             "cancelled stage must emit neither Started nor Finished"
         );
-        let output = ConvertOptions::output_path_for(Path::new(&marker), None);
+        let output = ConvertOptions::output_path_for(Path::new(&marker), None, &[0u8; 32]);
         assert!(!output.exists(), "cancelled job must not write output");
     }
 
@@ -439,5 +464,22 @@ mod tests {
             "Event::Warning from the project stage must reach the log channel, \
              otherwise GUI users never see it: {logs:#?}"
         );
+    }
+
+    #[test]
+    fn with_log_sender_from_starts_at_requested_job_id() {
+        let (log_tx, _log_rx) = bounded(LOG_CAP);
+        let runner = Runner::with_log_sender_from(ConvertOptions::default(), log_tx, 900)
+            .expect("runner with explicit start id");
+        let state_rx = runner.state_rx();
+        // 只检查首条 Added 消息；Drop 会取消 worker，不依赖实际转换结果。
+        runner.enqueue([PathBuf::from("missing.brd")]);
+        match state_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Added")
+        {
+            UiMessage::Added(id, _) => assert_eq!(id, 900),
+            other => panic!("unexpected first message: {other:?}"),
+        }
     }
 }

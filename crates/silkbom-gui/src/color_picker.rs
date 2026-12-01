@@ -17,6 +17,7 @@ use egui::{
 use elegance::Popover;
 
 use crate::theme::{FIELD_ROW_HEIGHT, FONT_SMALL};
+use crate::widgets::segmented;
 
 /// 弹窗固定宽度（含 elegance Popover 的 12px 内边距两侧）。
 pub const POPUP_WIDTH: f32 = 340.0;
@@ -377,70 +378,24 @@ pub fn portrait_color_picker(ui: &mut Ui, id_salt: &'static str, color: &mut Col
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = INPUT_GAP;
 
-                // 格式切换：自绘两段式切换器，不再用下拉框。egui 0.37 的 popup
-                // 状态是「每个视窗只开一个」，嵌套的 Select/ComboBox 会顶掉取色器
-                // 弹层，导致一点 HEX/RGB 下拉整个面板就消失。就地切换既能保留
-                // 弹层，又和右侧输入框一样锁定 INPUT_ROW_HEIGHT。
-                let (rect, response) = ui.allocate_exact_size(
+                // 格式切换用与日志筛选共用的 Segmented：就地切换保留弹层，
+                // 视觉与 HTML 的 Ant Segmented 一致（单层轨道 + 无边框 thumb）。
+                let mut format_index = if format == ColorFormat::Hex { 0 } else { 1 };
+                segmented(
+                    ui,
+                    &mut format_index,
+                    ["HEX", "RGB"],
                     vec2(FORMAT_CONTROL_WIDTH, INPUT_ROW_HEIGHT),
-                    Sense::click(),
                 );
-                if ui.is_rect_visible(rect) {
-                    let radius = CornerRadius::same(RADIUS);
-                    ui.painter().rect_filled(rect, radius, p.input_bg);
-                    ui.painter().rect_stroke(
-                        rect,
-                        radius,
-                        Stroke::new(1.0, p.border),
-                        StrokeKind::Inside,
-                    );
-                    let half = rect.width() * 0.5;
-                    for (index, (value, label)) in
-                        [(ColorFormat::Hex, "HEX"), (ColorFormat::Rgb, "RGB")]
-                            .into_iter()
-                            .enumerate()
-                    {
-                        let cell = Rect::from_min_size(
-                            pos2(rect.left() + index as f32 * half, rect.top()),
-                            vec2(half, rect.height()),
-                        );
-                        if value == format {
-                            let [r, g, b, _] = p.focus.to_srgba_unmultiplied();
-                            ui.painter().rect_filled(
-                                cell.shrink(2.0),
-                                CornerRadius::same(RADIUS.saturating_sub(2)),
-                                Color32::from_rgba_unmultiplied(r, g, b, 48),
-                            );
-                        }
-                        ui.painter().text(
-                            cell.center(),
-                            Align2::CENTER_CENTER,
-                            label,
-                            FontId::monospace(FONT_SMALL),
-                            if value == format {
-                                p.text
-                            } else {
-                                p.text_muted
-                            },
-                        );
-                    }
-                }
-                if response.clicked() {
-                    let pos = response
-                        .interact_pointer_pos()
-                        .or_else(|| ui.input(|i| i.pointer.interact_pos()));
-                    if let Some(pos) = pos {
-                        let next = if pos.x < rect.left() + rect.width() * 0.5 {
-                            ColorFormat::Hex
-                        } else {
-                            ColorFormat::Rgb
-                        };
-                        if next != format {
-                            format = next;
-                            ui.ctx()
-                                .data_mut(|d| d.insert_temp(id.with("format"), format));
-                        }
-                    }
+                let next = if format_index == 0 {
+                    ColorFormat::Hex
+                } else {
+                    ColorFormat::Rgb
+                };
+                if next != format {
+                    format = next;
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(id.with("format"), format));
                 }
 
                 match format {

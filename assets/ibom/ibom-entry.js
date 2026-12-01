@@ -12,7 +12,10 @@ document.onkeydown = function (e) {
         return;
       }
       if (ibomState.highlight.currentHighlightedRowId !== null) {
-        checkBomCheckbox(ibomState.highlight.currentHighlightedRowId, "placed");
+        // 列名可自定义，沿用 markWhenChecked 的既有 fallback 口径。
+        var col = IBOM.state.settings.markWhenChecked
+          || (IBOM.state.settings.checkboxes[0] || "");
+        if (col) checkBomCheckbox(ibomState.highlight.currentHighlightedRowId, col);
         highlightNextRow();
         e.preventDefault();
       }

@@ -137,28 +137,36 @@ test("highlightKeyword escapes text and marks every case-insensitive hit", () =>
 });
 
 test("matchesRef covers exact, fuzzy, field-prefixed and hidden-field modes", () => {
+  // fieldValues mirrors pcbdata.bom.fields: { footprintIndex: [Value, Footprint] }.
+  // ref index must be > 0 here so a swapped row/column lookup cannot pass.
   const base = {
-    exactRefMode: false, keyword: "c18", field: null,
-    referencesVisible: true, fields: ["Value"], hiddenColumns: [],
-    fieldValues: [["C18S16X12"]]
+    exactRefMode: false, keyword: "opa", field: null,
+    referencesVisible: true, fields: ["Value", "Footprint"], hiddenColumns: [],
+    fieldValues: { 0: ["CON3", "2EDGR_5R08_3P"], 533: ["OPA388", "SSOP-8_6R00"] }
   };
-  assert.equal(pure.matchesRef(["C181", 0], base), true);
+  assert.equal(pure.matchesRef(["U16", 533], base), true);
+  assert.equal(pure.matchesRef(["U16", 533], { ...base, keyword: "ssop" }), true);
+  assert.equal(pure.matchesRef(["U16", 533], { ...base, keyword: "nomatch" }), false);
+  assert.equal(pure.matchesRef(["J1", 0], { ...base, keyword: "con3" }), true);
 
-  const exact = { ...base, exactRefMode: true, keyword: "c181", fieldValues: [["c181"]] };
-  assert.equal(pure.matchesRef(["C181", 0], exact), true);
-  assert.equal(pure.matchesRef(["C18", 0], exact), false);
-  assert.equal(pure.matchesRef(["OTHER", 0], { ...exact, fieldValues: [["c181"]] }), false);
+  const exact = { ...base, exactRefMode: true, keyword: "u16" };
+  assert.equal(pure.matchesRef(["U16", 533], exact), true);
+  assert.equal(pure.matchesRef(["U1", 533], exact), false);
+  assert.equal(pure.matchesRef(["OTHER", 533], exact), false);
 
-  const byValue = {
-    ...base, keyword: "10k", field: "Value", fieldValues: [["10K"]]
-  };
-  assert.equal(pure.matchesRef(["R1", 0], byValue), true);
+  const byValue = { ...base, keyword: "opa", field: "Value" };
+  assert.equal(pure.matchesRef(["U16", 533], byValue), true);
+  const byFootprint = { ...base, keyword: "ssop", field: "Footprint" };
+  assert.equal(pure.matchesRef(["U16", 533], byFootprint), true);
+  assert.equal(pure.matchesRef(["U16", 533], { ...byFootprint, keyword: "opa" }), false);
 
   const hidden = {
-    ...base, referencesVisible: false, hiddenColumns: ["References", "Value"],
-    fieldValues: [["other"]]
+    ...base, keyword: "opa", referencesVisible: false,
+    hiddenColumns: ["References", "Value"]
   };
-  assert.equal(pure.matchesRef(["C181", 0], hidden), false);
+  assert.equal(pure.matchesRef(["U16", 533], hidden), false);
+  // Field-prefixed lookup ignores hiddenColumns, so the same Value still matches.
+  assert.equal(pure.matchesRef(["U16", 533], { ...hidden, field: "Value" }), true);
 });
 
 test("checkboxState derives checked, unchecked, indeterminate and empty", () => {

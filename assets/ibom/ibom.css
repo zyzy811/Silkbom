@@ -488,7 +488,7 @@ canvas {
 
 @container (max-width: 52rem) {
   .fileinfo .title {
-    font-size: 18pt;
+    font-size: 12pt;
   }
 }
 

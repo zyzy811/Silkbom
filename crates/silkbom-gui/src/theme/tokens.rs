@@ -137,6 +137,25 @@ pub fn pressed_fill(color: Color32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), PRESSED_FILL_ALPHA)
 }
 
+/// Segmented 统一视觉令牌：轨道 1px 边框 + 1px padding，thumb 无描边，
+/// 取值口径与 HTML `.button-group` / `.seg-thumb` 一致。
+pub const SEG_TRACK_PAD: f32 = 1.0;
+pub const SEG_TRACK_BORDER: f32 = 1.0;
+pub const SEG_THUMB_INSET: f32 = 0.5;
+pub const SEG_THUMB_RADIUS: u8 = RADIUS_MD as u8 - 2;
+pub const SEG_HOVER_ALPHA_LIGHT: u8 = 18;
+pub const SEG_HOVER_ALPHA_DARK: u8 = 24;
+pub const SEG_SHADOW_ALPHA_LIGHT: u8 = 24;
+pub const SEG_SHADOW_ALPHA_DARK: u8 = 70;
+pub const SEG_THUMB_ALPHA_LIGHT: u8 = 71;
+pub const SEG_THUMB_ALPHA_DARK: u8 = 190;
+pub const SEG_SHADOW_COLOR: Color32 = Color32::BLACK;
+
+/// 保留任意颜色的 RGB，仅替换 alpha；用于分层叠色而不引入新色值。
+pub fn with_alpha(color: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
 pub const FONT_BODY: f32 = 14.0;
 pub const FONT_BUTTON: f32 = 13.5;
 pub const FONT_LABEL: f32 = 13.0;

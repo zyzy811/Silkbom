@@ -8,13 +8,16 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use egui::{
-    Context, CornerRadius, Event, FontId, FontSelection, MouseWheelUnit, Response, RichText,
-    TextWrapMode, Ui, WidgetText,
+    pos2, vec2, Align2, Context, CornerRadius, Event, FontId, FontSelection, MouseWheelUnit, Rect,
+    Response, RichText, Sense, Stroke, StrokeKind, TextWrapMode, Ui, Vec2, WidgetText,
 };
-use elegance::{ButtonSize, Select};
+use elegance::{ButtonSize, Select, Theme};
 
 use crate::theme::{
-    current, pressed_fill, AccentChoice, FIELD_CONTROL_MAX_WIDTH, FIELD_ROW_HEIGHT, RADIUS_MD,
+    current, pressed_fill, with_alpha, AccentChoice, FIELD_CONTROL_MAX_WIDTH, FIELD_ROW_HEIGHT,
+    FONT_SMALL, RADIUS_MD, SEG_HOVER_ALPHA_DARK, SEG_HOVER_ALPHA_LIGHT, SEG_SHADOW_ALPHA_DARK,
+    SEG_SHADOW_ALPHA_LIGHT, SEG_SHADOW_COLOR, SEG_THUMB_ALPHA_DARK, SEG_THUMB_ALPHA_LIGHT,
+    SEG_THUMB_INSET, SEG_THUMB_RADIUS, SEG_TRACK_BORDER, SEG_TRACK_PAD,
 };
 
 /// 行内下拉框的统一最小宽度：短选项也要有稳定、可点击的槽位。
@@ -36,6 +39,144 @@ pub fn outline_press_feedback(ui: &Ui, response: &Response, accent: AccentChoice
         CornerRadius::same(RADIUS_MD as u8),
         pressed_fill(primary),
     );
+}
+
+/// 指针 x → 分段索引；越界夹到两端，零宽轨道退化为首项。
+fn segment_index_at(x: f32, left: f32, cell_w: f32, count: usize) -> usize {
+    if cell_w <= 0.0 {
+        0
+    } else {
+        ((x - left) / cell_w)
+            .floor()
+            .clamp(0.0, (count.saturating_sub(1)) as f32) as usize
+    }
+}
+
+/// 与 HTML `.button-group` 同构的分段单选：外层轨道只有一条边框，选中项是
+/// 一块无边框的 thumb（淡色底 + 轻阴影），按钮自身不再画第二层边框。
+///
+/// 日志筛选与取色器 HEX/RGB 切换共用这一份绘制，避免各画一套双层边框。
+pub fn segmented<I, S>(ui: &mut Ui, selected: &mut usize, labels: I, size: Vec2) -> Response
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let labels: Vec<String> = labels.into_iter().map(|s| s.as_ref().to_owned()).collect();
+    let count = labels.len().max(1);
+    if *selected >= count {
+        *selected = count - 1;
+    }
+    let (id, rect) = ui.allocate_space(size);
+    let response = ui.interact(rect, id, Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+
+    let p = Theme::current(ui.ctx()).palette;
+    let track_radius = CornerRadius::same(RADIUS_MD as u8);
+    let thumb_radius = CornerRadius::same(SEG_THUMB_RADIUS);
+    // 边框 + padding，与 HTML 的 Ant Segmented 轨道口径一致。
+    let inner = rect.shrink(SEG_TRACK_BORDER + SEG_TRACK_PAD);
+    let cell_w = inner.width() / count as f32;
+    let index_at = |x: f32| segment_index_at(x, inner.left(), cell_w, count);
+
+    if response.clicked() {
+        if let Some(pos) = response
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|input| input.pointer.interact_pos()))
+        {
+            let next = index_at(pos.x);
+            if next != *selected {
+                *selected = next;
+            }
+        }
+    }
+    let hovered = response.hover_pos().map(|pos| index_at(pos.x));
+    let active = *selected;
+
+    let painter = ui.painter();
+    painter.rect_filled(rect, track_radius, p.input_bg);
+    painter.rect_stroke(
+        rect,
+        track_radius,
+        Stroke::new(SEG_TRACK_BORDER, p.border),
+        StrokeKind::Inside,
+    );
+
+    if let Some(h) = hovered {
+        if h != active {
+            let cell = Rect::from_min_size(
+                pos2(inner.left() + h as f32 * cell_w, inner.top()),
+                vec2(cell_w, inner.height()),
+            );
+            painter.rect_filled(
+                cell.shrink(SEG_THUMB_INSET),
+                thumb_radius,
+                with_alpha(
+                    p.text,
+                    if p.is_dark {
+                        SEG_HOVER_ALPHA_DARK
+                    } else {
+                        SEG_HOVER_ALPHA_LIGHT
+                    },
+                ),
+            );
+        }
+    }
+
+    let thumb = Rect::from_min_size(
+        pos2(inner.left() + active as f32 * cell_w, inner.top()),
+        vec2(cell_w, inner.height()),
+    );
+    // 阴影只下移 1px 并先内缩，不越出轨道；thumb 本身无描边。
+    painter.rect_filled(
+        thumb
+            .shrink2(vec2(SEG_THUMB_INSET, SEG_TRACK_BORDER))
+            .translate(vec2(0.0, SEG_TRACK_BORDER)),
+        thumb_radius,
+        with_alpha(
+            SEG_SHADOW_COLOR,
+            if p.is_dark {
+                SEG_SHADOW_ALPHA_DARK
+            } else {
+                SEG_SHADOW_ALPHA_LIGHT
+            },
+        ),
+    );
+    painter.rect_filled(
+        thumb.shrink(SEG_THUMB_INSET),
+        thumb_radius,
+        with_alpha(
+            p.focus,
+            if p.is_dark {
+                SEG_THUMB_ALPHA_DARK
+            } else {
+                SEG_THUMB_ALPHA_LIGHT
+            },
+        ),
+    );
+
+    for (i, label) in labels.iter().enumerate() {
+        let color = if i == active {
+            if p.is_dark {
+                p.text
+            } else {
+                p.focus
+            }
+        } else if hovered == Some(i) {
+            p.text
+        } else {
+            p.text_muted
+        };
+        painter.text(
+            pos2(inner.left() + (i as f32 + 0.5) * cell_w, inner.center().y),
+            Align2::CENTER_CENTER,
+            label.as_str(),
+            FontId::proportional(FONT_SMALL),
+            color,
+        );
+    }
+    response
 }
 
 /// 统一的文本实测尺寸入口。
@@ -206,6 +347,16 @@ mod tests {
             source: MouseWheelSource::Unknown,
             modifiers: Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn segmented_pointer_mapping_clamps_to_visible_cells() {
+        assert_eq!(segment_index_at(10.0, 10.0, 30.0, 2), 0);
+        assert_eq!(segment_index_at(25.0, 10.0, 30.0, 2), 0);
+        assert_eq!(segment_index_at(40.0, 10.0, 30.0, 2), 1);
+        assert_eq!(segment_index_at(999.0, 10.0, 30.0, 2), 1);
+        assert_eq!(segment_index_at(-999.0, 10.0, 30.0, 2), 0);
+        assert_eq!(segment_index_at(40.0, 10.0, 0.0, 2), 0);
     }
 
     #[test]

@@ -556,7 +556,20 @@ function applyColumnVisibility() {
   ibomState.filter.hitSetDirty = true;  // 可见列变化会改变字段命中集，缓存必须失效
   refreshVisChecks();
   var rl = document.getElementById("reflookup");
-  if (rl) rl.disabled = IBOM.state.settings.hiddenColumns.indexOf("References") !== -1;
+  if (rl) {
+    var hideRefs = IBOM.state.settings.hiddenColumns.indexOf("References") !== -1;
+    rl.disabled = hideRefs;
+    // 位号通道关闭后旧查询不应继续隐式生效；与精确模式切换口径一致，清空查询。
+    if (hideRefs && ibomState.filter.reflookup) {
+      if (ibomState.ui.refLookupTimer !== null) {
+        clearTimeout(ibomState.ui.refLookupTimer);
+        ibomState.ui.refLookupTimer = null;
+      }
+      rl.value = "";
+      ibomState.filter.reflookup = "";
+      ibomState.filter.hitSetDirty = true;
+    }
+  }
   if (ibomState.ui.initDone) populateBomTable();
   redrawIfInitDone();
 }
@@ -739,32 +752,38 @@ function populateBomHeader(placeHolderColumn = null, placeHolderElements = null)
     return (a, b) => {
       var fa = pcbdata.bom.fields[a[0][1]][fieldIndex];
       var fb = pcbdata.bom.fields[b[0][1]][fieldIndex];
-      if (fa != fb) return fa > fb ? 1 : -1;
-      else return 0;
+      // 统一归一化：null/undefined/数字都按字符串比较，保证比较器反对称。
+      var sa = fa == null ? "" : String(fa);
+      var sb = fb == null ? "" : String(fb);
+      return sa < sb ? -1 : sa > sb ? 1 : 0;
     }
   }
-  var referenceRegex = /(?<prefix>[^0-9]+)(?<number>[0-9]+)/;
+  // 锚定首段前缀+数字，尾部后缀（R1A / R1_B）留在 rest 做自然序比较。
+  var referenceRegex = /^(?<prefix>[^0-9]*)(?<number>[0-9]+)(?<rest>.*)$/;
   var compareRefs = (a, b) => {
+    // 空位号先按普通字符串稳定排序，避免 regex.exec(null) 抛错。
+    if (!a || !b) return a === b ? 0 : (a < b ? -1 : 1);
     var ra = referenceRegex.exec(a);
     var rb = referenceRegex.exec(b);
     if (ra === null || rb === null) {
-      if (a != b) return a > b ? 1 : -1;
-      return 0;
-    } else {
-      if (ra.groups.prefix != rb.groups.prefix) {
-        return ra.groups.prefix > rb.groups.prefix ? 1 : -1;
-      }
-      if (ra.groups.number != rb.groups.number) {
-        return parseInt(ra.groups.number) > parseInt(rb.groups.number) ? 1 : -1;
-      }
-      return 0;
+      return a < b ? -1 : a > b ? 1 : 0;
     }
+    if (ra.groups.prefix !== rb.groups.prefix) {
+      return ra.groups.prefix < rb.groups.prefix ? -1 : 1;
+    }
+    var na = parseInt(ra.groups.number, 10);
+    var nb = parseInt(rb.groups.number, 10);
+    if (na !== nb) return na < nb ? -1 : 1;
+    // 数字数值相等（C01 vs C1）时逐段打破平局，保证反对称与自然序。
+    if (ra.groups.number !== rb.groups.number) {
+      return ra.groups.number < rb.groups.number ? -1 : 1;
+    }
+    return ra.groups.rest < rb.groups.rest ? -1 : ra.groups.rest > rb.groups.rest ? 1 : 0;
   }
   if (IBOM.state.settings.bommode == "netlist") {
     tr.appendChild(createColumnHeader(IBOM.i18n.field("Net"), "bom-netname", (a, b) => {
-      if (a > b) return -1;
-      if (a < b) return 1;
-      return 0;
+      // 首点标记 ascending，比较器必须同向（升序）。
+      return a < b ? -1 : a > b ? 1 : 0;
     }, false, "Net"));
     tr.appendChild(createColumnHeader(IBOM.i18n.field("Color"), "bom-color", (a, b) => {
       return 0;
@@ -1587,8 +1606,7 @@ function openRefsPopup(references) {
 
   var checkboxes = [];  // { refIndex, label, input }
 
-  // batchSkipRefresh：全选/全不选循环内跳过重绘，结束后统一刷新一次。
-  function setRefChecked(refIndex, checked, batchSkipRefresh) {
+  function setRefChecked(refIndex, checked) {
     var refsSet = getStoredCheckboxRefs(checkboxCol);
     var storedCsv = IBOM.pure.applyCheckboxRefs(refsSet, [refIndex], checked);
     IBOM.state.settings.checkboxStoredRefs[checkboxCol] = storedCsv;
@@ -1599,12 +1617,28 @@ function openRefsPopup(references) {
       else IBOM.state.markedFootprints.delete(refIndex);
     }
     updateCheckboxStats(checkboxCol);
-    if (!batchSkipRefresh) {
-      if (checkboxCol === IBOM.state.settings.markWhenChecked) IBOM.render.renderNow("all", "highlight");
-      // 同步 BOM 表行内勾选三态：直接重建（与其它勾选路径一致），
-      // 弹窗挂在 body 上不受影响。
-      IBOM.bom.populateBomTable(true);
+    if (checkboxCol === IBOM.state.settings.markWhenChecked) IBOM.render.renderNow("all", "highlight");
+    // 同步 BOM 表行内勾选三态：直接重建（与其它勾选路径一致），
+    // 弹窗挂在 body 上不受影响。
+    IBOM.bom.populateBomTable(true);
+  }
+
+  // 全选/全不选批量路径：只解析一次 CSV、只写一次 storage、只刷新一次。
+  // 逐项走 setRefChecked 会把 O(N) 的 CSV 解析和 localStorage 写放大到 O(N²)/N 次。
+  function setRefsCheckedBatch(items, checked) {
+    if (!items.length) return;
+    var refsSet = getStoredCheckboxRefs(checkboxCol);
+    var storedCsv = IBOM.pure.applyCheckboxRefs(
+      refsSet, items.map(function (c) { return c.refIndex; }), checked);
+    IBOM.state.settings.checkboxStoredRefs[checkboxCol] = storedCsv;
+    IBOM.storage.write("checkbox_" + checkboxCol, storedCsv);
+    if (checkboxCol === IBOM.state.settings.markWhenChecked) {
+      for (var c of items) {
+        if (checked) IBOM.state.markedFootprints.add(c.refIndex);
+        else IBOM.state.markedFootprints.delete(c.refIndex);
+      }
     }
+    updateCheckboxStats(checkboxCol);
   }
 
   function refreshAfterBatch() {
@@ -1642,24 +1676,24 @@ function openRefsPopup(references) {
   }
 
   selAll.addEventListener("click", function () {
-    var changed = false;
+    var changed = [];
     for (var c of checkboxes) {
       if (c.input.checked) continue;  // 已勾选无需写存储/重建
       c.input.checked = true;
-      setRefChecked(c.refIndex, true, true);
-      changed = true;
+      changed.push(c);
     }
-    if (changed) refreshAfterBatch();
+    setRefsCheckedBatch(changed, true);
+    if (changed.length) refreshAfterBatch();
   });
   selNone.addEventListener("click", function () {
-    var changed = false;
+    var changed = [];
     for (var c of checkboxes) {
       if (!c.input.checked) continue;
       c.input.checked = false;
-      setRefChecked(c.refIndex, false, true);
-      changed = true;
+      changed.push(c);
     }
-    if (changed) refreshAfterBatch();
+    setRefsCheckedBatch(changed, false);
+    if (changed.length) refreshAfterBatch();
   });
 
   // 底：复制 + 关闭。
@@ -1724,6 +1758,7 @@ function hideRefsPopup() {
 }
 
 function highlightPreviousRow() {
+  if (!ibomState.highlight.handlers.length) return;  // 空 BOM/无网络时无行可导航
   if (!ibomState.highlight.currentHighlightedRowId) {
     ibomState.highlight.handlers[ibomState.highlight.handlers.length - 1].handler();
   } else {
@@ -1743,6 +1778,7 @@ function highlightPreviousRow() {
 }
 
 function highlightNextRow() {
+  if (!ibomState.highlight.handlers.length) return;  // 空 BOM/无网络时无行可导航
   if (!ibomState.highlight.currentHighlightedRowId) {
     ibomState.highlight.handlers[0].handler();
   } else {
