@@ -377,22 +377,27 @@ fn elegance_is_version_pinned() {
 }
 
 #[test]
-fn github_repo_link_is_shared_by_html_and_gui() {
+fn repository_links_are_shared_by_html_and_gui() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    const URL: &str = "https://github.com/zyzy811/Silkbom";
+    const GITHUB_URL: &str = "https://github.com/zyzy811/Silkbom";
+    const GITEE_URL: &str = "https://gitee.com/zy811/Silkbom";
     let html = fs::read_to_string(root.join("../../assets/ibom/ibom.html")).expect("html source");
-    let github = fs::read_to_string(root.join("src/ui/github.rs")).expect("github module");
+    let widgets = fs::read_to_string(root.join("src/ui/about_widgets.rs")).expect("widgets module");
     let pages = fs::read_to_string(root.join("src/ui/pages.rs")).expect("pages source");
     assert!(
-        html.contains(&format!(r#"href="{URL}""#)) && html.contains("id=\"about-self-badge\""),
+        html.contains(&format!(r#"href="{GITHUB_URL}""#))
+            && html.contains("id=\"about-self-badge\""),
         "HTML Silkbom badge must link to the project repository"
     );
     assert!(
-        github.contains(&format!(r#"REPO_URL: &str = "{URL}""#)),
-        "GUI must point at the same repository"
+        widgets.contains(&format!(r#"REPO_URL: &str = "{GITHUB_URL}""#))
+            && widgets.contains(&format!(r#"GITEE_REPO_URL: &str = "{GITEE_URL}""#)),
+        "GUI must point at both repositories"
     );
     assert!(
-        pages.contains("github::badge(") && pages.contains("github::REPO_URL"),
-        "About card must render and open the GitHub badge"
+        pages.contains("about_widgets::icon_button(")
+            && pages.contains("about_widgets::Repo::Gitee")
+            && pages.contains("about_widgets::Repo::GitHub"),
+        "About card must render both repository icon buttons"
     );
 }

@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use super::{github, Page, SilkbomApp};
+use super::{about_widgets, Page, SilkbomApp};
 use crate::i18n::tr;
 use crate::settings::{HtmlSection, SettingsGroup};
 use crate::theme::{current, icon, CONVERT_ACTION_SLOT_WIDTH, SPACE_1, SPACE_2, SPACE_4};
-use crate::updater::{self, CheckResult, InstallState, UpdateState};
+use crate::updater::{self, CheckResult, InstallState, UpdateSource, UpdateState};
 use crate::widgets::outline_press_feedback;
 use egui::{RichText, ScrollArea, Ui};
 use elegance::{Accent, Button, ButtonSize, Card};
@@ -182,109 +182,133 @@ fn config_and_about(app: &mut SilkbomApp, ui: &mut Ui) {
 
     Card::new().heading(tr("page.about")).show(ui, |ui| {
         ui.take_available_width();
-        ui.horizontal(|ui| {
-            let link = github::badge(
-                ui,
-                app.settings.accent,
-                format!("Silkbom v{}", silkbom::version::VERSION),
-            )
-            .on_hover_text(tr("app.github_repo"));
-            if link.clicked() {
-                app.open_path(Path::new(github::REPO_URL));
-            }
 
+        // 第 1 行：版本 + 两个仓库图标按钮。
+        ui.horizontal(|ui| {
+            ui.strong(format!("Silkbom v{}", silkbom::version::VERSION));
             ui.add_space(SPACE_2);
-            let button = github::pill_button(ui, app.settings.accent, tr("app.check_update"));
-            if button.clicked() {
-                updater::spawn_check();
+            for repo in [about_widgets::Repo::Gitee, about_widgets::Repo::GitHub] {
+                let tooltip = match repo {
+                    about_widgets::Repo::Gitee => tr("app.gitee_repo"),
+                    about_widgets::Repo::GitHub => tr("app.github_repo"),
+                };
+                let button = about_widgets::icon_button(ui, app.settings.accent, repo)
+                    .on_hover_text(tooltip);
+                if button.clicked() {
+                    app.open_path(Path::new(repo.url()));
+                }
             }
         });
 
         ui.add_space(SPACE_1);
+
+        // 第 2 行：源选择 + 状态化检查按钮 + 短状态。
         ui.horizontal(|ui| {
+            ui.label(tr("app.update_source"));
+            let mut selected = updater::source();
+            egui::ComboBox::from_id_salt("silkbom-update-source")
+                .selected_text(tr(selected.label_key()))
+                .show_ui(ui, |ui| {
+                    for source in UpdateSource::ALL {
+                        ui.selectable_value(&mut selected, source, tr(source.label_key()));
+                    }
+                });
+            if selected != updater::source() {
+                updater::set_source(selected);
+            }
+
             let state = updater::state();
-            match state {
-                UpdateState::Idle => {}
-                UpdateState::Checking => {
-                    ui.label(RichText::new(tr("app.checking_update")).weak());
+            let checking = matches!(state, UpdateState::Checking);
+            let button_label = match &state {
+                UpdateState::Idle => tr("app.check_update"),
+                UpdateState::Checking => tr("app.checking_update"),
+                UpdateState::Done(CheckResult::Failed(_)) => tr("app.retry_check"),
+                UpdateState::Done(_) => tr("app.check_again"),
+            };
+            let button =
+                about_widgets::pill_button_with(ui, app.settings.accent, button_label, !checking);
+            if button.clicked() && !checking {
+                updater::spawn_check();
+            }
+
+            let status = match &state {
+                UpdateState::Idle | UpdateState::Checking => String::new(),
+                UpdateState::Done(CheckResult::UpToDate) => tr("app.update_uptodate"),
+                UpdateState::Done(CheckResult::Failed(_)) => tr("app.update_failed_short"),
+                UpdateState::Done(CheckResult::Available { latest, .. }) => {
+                    tr("app.update_available").replace("%{latest}", latest)
                 }
-                UpdateState::Done(CheckResult::UpToDate) => {
-                    ui.label(tr("app.update_uptodate"));
+            };
+            ui.add_space(SPACE_1);
+            ui.label(RichText::new(status).weak());
+        });
+
+        // 第 3 行：只在失败或有更新时出现详情。
+        update_detail_row(app, ui);
+    });
+}
+
+fn update_detail_row(app: &mut SilkbomApp, ui: &mut Ui) {
+    match updater::state() {
+        UpdateState::Done(CheckResult::Failed(error)) => {
+            ui.add_space(SPACE_1);
+            ui.label(RichText::new(tr("app.update_failed").replace("%{error}", &error)).weak());
+        }
+        UpdateState::Done(CheckResult::Available {
+            current,
+            latest: _,
+            url,
+            setup,
+        }) => {
+            ui.add_space(SPACE_1);
+            ui.horizontal(|ui| {
+                let install = updater::install_state();
+                let has_setup = setup.is_some();
+                let (label, enabled) = match &install {
+                    InstallState::Idle => (tr("app.update_install"), has_setup),
+                    InstallState::Downloading => (tr("app.update_downloading"), false),
+                    InstallState::Verifying => (tr("app.update_verifying"), false),
+                    InstallState::Launching => (tr("app.update_launching"), false),
+                    InstallState::Launched => (tr("app.update_launched"), false),
+                    InstallState::Failed(_) => (tr("app.retry_install"), has_setup),
+                };
+                let install_button = ui.add(Button::new(label).size(ButtonSize::Small).outline());
+                outline_press_feedback(ui, &install_button, app.settings.accent);
+                if install_button.clicked() && enabled {
+                    if let Some(asset) = setup.as_ref() {
+                        updater::spawn_install(asset);
+                    }
                 }
-                UpdateState::Done(CheckResult::Failed(error)) => {
-                    ui.label(
-                        RichText::new(tr("app.update_failed").replace("%{error}", &error)).weak(),
-                    );
-                }
-                UpdateState::Done(CheckResult::Available {
-                    current,
-                    latest,
-                    url,
-                }) => {
-                    ui.vertical(|ui| {
+
+                match &install {
+                    InstallState::Idle => {}
+                    InstallState::Failed(error) => {
                         ui.label(
-                            RichText::new(tr("app.update_available").replace("%{latest}", &latest))
-                                .strong(),
-                        );
-                        ui.label(
-                            RichText::new(tr("app.update_current").replace("%{current}", &current))
+                            RichText::new(tr("app.update_failed").replace("%{error}", error))
                                 .weak(),
                         );
-                        ui.horizontal(|ui| {
-                            let install = updater::install_state();
-                            let busy = matches!(
-                                install,
-                                InstallState::Downloading
-                                    | InstallState::Verifying
-                                    | InstallState::Launching
-                                    | InstallState::Launched
-                            );
-                            let install_button = ui.add(
-                                Button::new(tr("app.update_install"))
-                                    .size(ButtonSize::Small)
-                                    .outline(),
-                            );
-                            outline_press_feedback(ui, &install_button, app.settings.accent);
-                            if install_button.clicked() && !busy {
-                                if let Ok(manifest) = updater::fetch_manifest(updater::MANIFEST_URL)
-                                {
-                                    if let Some(asset) = manifest.asset("setup") {
-                                        updater::spawn_install(asset);
-                                    }
-                                }
-                            }
-                            match install {
-                                InstallState::Idle => {}
-                                InstallState::Downloading => {
-                                    ui.label(RichText::new(tr("app.update_downloading")).weak());
-                                }
-                                InstallState::Verifying => {
-                                    ui.label(RichText::new(tr("app.update_verifying")).weak());
-                                }
-                                InstallState::Launching | InstallState::Launched => {
-                                    ui.label(tr("app.update_launched"));
-                                    // 安装器已接管：请求主窗口关闭，让出 exe 文件锁。
-                                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                                }
-                                InstallState::Failed(error) => {
-                                    ui.label(
-                                        RichText::new(
-                                            tr("app.update_failed").replace("%{error}", &error),
-                                        )
-                                        .weak(),
-                                    );
-                                }
-                            }
-                        });
-                        if ui
-                            .add(Button::new(tr("app.update_link")).size(ButtonSize::Small))
-                            .clicked()
-                        {
-                            app.open_path(Path::new(&url));
-                        }
-                    });
+                    }
+                    InstallState::Launched => {
+                        // 安装器已接管：请求主窗口关闭，让出 exe 文件锁。
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    _ => {}
                 }
-            }
-        });
-    });
+
+                if !has_setup {
+                    ui.label(RichText::new(tr("app.update_no_installer")).weak());
+                }
+                ui.label(
+                    RichText::new(tr("app.update_current").replace("%{current}", &current)).weak(),
+                );
+                if ui
+                    .add(Button::new(tr("app.update_link")).size(ButtonSize::Small))
+                    .clicked()
+                {
+                    app.open_path(Path::new(&url));
+                }
+            });
+        }
+        _ => {}
+    }
 }

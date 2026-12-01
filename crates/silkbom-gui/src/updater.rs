@@ -1,8 +1,8 @@
-//! 更新检查：读取 GitHub Release 上的 latest.json，比较版本。
+//! 更新检查：读取所选源（Gitee / GitHub）的 latest.json，比较版本。
 //!
-//! 当前只读不装（阶段 2）：返回是否有新版本与下载地址，由「关于」卡片展示。
-//! 清单只来自发布者自己上传的 Release，sha256 在阶段 3 下载时做完整性校验，
-//! 不是来源认证（开发阶段无外部用户，不做签名验签）。
+//! 用户在「关于」页显式选择更新源，默认 Gitee。清单与下载资产都来自同一源，
+//! 检查结果携带该清单的 setup 资产，避免中途换源或版本漂移。
+//! sha256 只做下载完整性校验，不是来源认证（开发阶段无外部用户，不做签名验签）。
 //!
 //! 网络请求在调用方后台线程执行，避免阻塞 egui 主线程。
 
@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -18,12 +19,42 @@ use std::time::Duration;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-/// 清单地址：跟随 GitHub Release 的 `latest` 别名，tag 变了也不用改客户端。
-pub const MANIFEST_URL: &str =
-    "https://github.com/zyzy811/Silkbom/releases/latest/download/latest.json";
+/// 清单源，按顺序尝试：Gitee 优先（国内直连），失败回退 GitHub。
+/// 两者的 `latest.json` 由同一份产物生成，资产 URL 各指向本源，sha256 一致。
+pub const MANIFEST_URLS: [&str; 2] = [
+    "https://gitee.com/zy811/Silkbom/raw/main/latest.json",
+    "https://github.com/zyzy811/Silkbom/releases/latest/download/latest.json",
+];
 const REPO_URL: &str = "https://github.com/zyzy811/Silkbom";
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const TIMEOUT_SECS: u64 = 10;
+
+/// 更新源。默认 Gitee（国内直连），可在「关于」页切换到 GitHub。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpdateSource {
+    #[default]
+    Gitee,
+    GitHub,
+}
+
+impl UpdateSource {
+    pub const ALL: [Self; 2] = [Self::Gitee, Self::GitHub];
+
+    pub fn manifest_url(self) -> &'static str {
+        match self {
+            Self::Gitee => MANIFEST_URLS[0],
+            Self::GitHub => MANIFEST_URLS[1],
+        }
+    }
+
+    /// 文案 key；枚举只表达身份，翻译交给 UI 层的 `tr()`。
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Gitee => "app.source.gitee",
+            Self::GitHub => "app.source.github",
+        }
+    }
+}
 
 /// latest.json 的资产条目（阶段 3 下载用 url/size/sha256）。
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -60,6 +91,8 @@ pub enum CheckResult {
         current: String,
         latest: String,
         url: String,
+        /// 检查时所用清单的 setup 资产；下载与检查同源，避免中途换源或版本漂移。
+        setup: Option<Asset>,
     },
     Failed(String),
 }
@@ -99,6 +132,7 @@ pub fn compare(current: &str, manifest: &Manifest) -> CheckResult {
             current: current.to_owned(),
             latest: manifest.version.clone(),
             url,
+            setup: manifest.asset("setup").cloned(),
         }
     } else {
         CheckResult::UpToDate
@@ -148,12 +182,25 @@ pub fn fetch_manifest(url: &str) -> Result<Manifest, String> {
     parse_manifest(&body)
 }
 
-/// 一步检查：拉取 + 比较。在后台线程调用。
-pub fn check(current: &str) -> CheckResult {
-    match fetch_manifest(MANIFEST_URL) {
+/// 从指定源拉取清单；注入 fetch 便于离线测试源选择。
+pub fn fetch_for_source<F>(source: UpdateSource, mut fetch: F) -> Result<Manifest, String>
+where
+    F: FnMut(&str) -> Result<Manifest, String>,
+{
+    fetch(source.manifest_url())
+}
+
+/// 对指定源执行「拉取 + 比较」。在后台线程调用。
+pub fn check_source(source: UpdateSource, current: &str) -> CheckResult {
+    match fetch_for_source(source, fetch_manifest) {
         Ok(manifest) => compare(current, &manifest),
         Err(e) => CheckResult::Failed(e),
     }
+}
+
+/// 使用当前 UI 选择的源检查一次。供测试与非 UI 调用方使用。
+pub fn check(current: &str) -> CheckResult {
+    check_source(source(), current)
 }
 
 /// UI 侧检查状态。全局单例避免改动 `SilkbomApp` 的构造（多处测试字面初始化）。
@@ -178,8 +225,44 @@ pub fn state() -> UpdateState {
         .unwrap_or(UpdateState::Idle)
 }
 
+static UPDATE_SOURCE: OnceLock<Mutex<UpdateSource>> = OnceLock::new();
+static SOURCE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+fn source_slot() -> &'static Mutex<UpdateSource> {
+    UPDATE_SOURCE.get_or_init(|| Mutex::new(UpdateSource::default()))
+}
+
+/// 当前 UI 选择的更新源；默认 Gitee。
+pub fn source() -> UpdateSource {
+    source_slot().lock().map(|s| *s).unwrap_or_default()
+}
+
+/// 换源会让在途检查 / 下载的结果失效：递增代号并清空两组状态。
+pub fn set_source(next: UpdateSource) {
+    if source() == next {
+        return;
+    }
+    if let Ok(mut slot) = source_slot().lock() {
+        *slot = next;
+    }
+    SOURCE_GENERATION.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut slot) = state_slot().lock() {
+        *slot = UpdateState::Idle;
+    }
+    if let Ok(mut slot) = install_slot().lock() {
+        *slot = InstallState::Idle;
+    }
+}
+
+fn generation() -> u64 {
+    SOURCE_GENERATION.load(Ordering::SeqCst)
+}
+
 /// 启动一次后台检查（当前版本编译期固定）。重复点击时若正在检查则忽略。
+/// 源与代号在启动瞬间锁定；换源后旧结果会被丢弃，不覆盖新源状态。
 pub fn spawn_check() {
+    let selected = source();
+    let gen = generation();
     {
         let mut slot = state_slot().lock().unwrap_or_else(|e| e.into_inner());
         if matches!(*slot, UpdateState::Checking) {
@@ -189,7 +272,10 @@ pub fn spawn_check() {
     }
     let current = env!("CARGO_PKG_VERSION").to_owned();
     thread::spawn(move || {
-        let result = check(&current);
+        let result = check_source(selected, &current);
+        if gen != generation() {
+            return;
+        }
         if let Ok(mut slot) = state_slot().lock() {
             *slot = UpdateState::Done(result);
         }
@@ -228,6 +314,13 @@ pub fn install_state() -> InstallState {
 fn set_install_state(next: InstallState) {
     if let Ok(mut slot) = install_slot().lock() {
         *slot = next;
+    }
+}
+
+/// 换源后丢弃在途下载的状态写入，避免旧源结果污染新源界面。
+fn set_install_state_if_current(gen: u64, next: InstallState) {
+    if gen == generation() {
+        set_install_state(next);
     }
 }
 
@@ -315,7 +408,9 @@ fn launch_installer(path: &PathBuf) -> Result<(), String> {
 }
 
 /// 启动后台安装流程。仅接受 setup 资产（绿色 zip 无法静默更新）。
+/// 与检查一样锁定源代号；换源后在途下载不再写回状态。
 pub fn spawn_install(asset: &Asset) {
+    let gen = generation();
     {
         let mut slot = install_slot().lock().unwrap_or_else(|e| e.into_inner());
         if !matches!(*slot, InstallState::Idle) && !matches!(*slot, InstallState::Failed(_)) {
@@ -325,23 +420,23 @@ pub fn spawn_install(asset: &Asset) {
     }
     let asset = asset.clone();
     thread::spawn(move || {
-        set_install_state(InstallState::Downloading);
+        set_install_state_if_current(gen, InstallState::Downloading);
         let path = match download_verified(&asset) {
             Ok(p) => p,
             Err(e) => {
-                set_install_state(InstallState::Failed(e));
+                set_install_state_if_current(gen, InstallState::Failed(e));
                 return;
             }
         };
-        set_install_state(InstallState::Verifying);
+        set_install_state_if_current(gen, InstallState::Verifying);
         // 校验已在 download_verified 内流式完成，这里仅语义分段，便于 UI 显示。
-        set_install_state(InstallState::Launching);
+        set_install_state_if_current(gen, InstallState::Launching);
         if let Err(e) = launch_installer(&path) {
-            set_install_state(InstallState::Failed(e));
+            set_install_state_if_current(gen, InstallState::Failed(e));
             return;
         }
         let _ = std::fs::remove_file(&path);
-        set_install_state(InstallState::Launched);
+        set_install_state_if_current(gen, InstallState::Launched);
     });
 }
 
@@ -435,13 +530,49 @@ mod tests {
                 current,
                 latest,
                 url,
+                setup,
             } => {
                 assert_eq!(current, "0.6.0");
                 assert_eq!(latest, "0.7.0");
                 assert_eq!(url, "https://example.test/s.exe");
+                assert_eq!(setup.expect("setup asset").sha256, "abc");
             }
             other => panic!("expected Available, got {other}"),
         }
+    }
+
+    #[test]
+    fn update_source_maps_to_its_own_manifest_url() {
+        assert!(UpdateSource::Gitee
+            .manifest_url()
+            .starts_with("https://gitee.com/"));
+        assert!(UpdateSource::GitHub
+            .manifest_url()
+            .starts_with("https://github.com/"));
+        assert!(UpdateSource::Gitee.manifest_url().ends_with("/latest.json"));
+        assert!(UpdateSource::default() == UpdateSource::Gitee);
+    }
+
+    #[test]
+    fn fetch_for_source_uses_only_the_selected_url() {
+        let m = parse_manifest(SAMPLE).expect("parse");
+        for source in UpdateSource::ALL {
+            let mut calls = Vec::new();
+            let got = fetch_for_source(source, |url| {
+                calls.push(url.to_owned());
+                Ok(m.clone())
+            })
+            .expect("selected source");
+            assert_eq!(got, m);
+            assert_eq!(calls, vec![source.manifest_url()]);
+        }
+    }
+
+    #[test]
+    fn fetch_for_source_propagates_selected_source_error() {
+        let got = fetch_for_source(UpdateSource::GitHub, |_| Err("offline".to_owned()));
+        assert!(got.is_err());
+        assert!(got.unwrap_err().contains("offline"));
     }
 
     #[test]

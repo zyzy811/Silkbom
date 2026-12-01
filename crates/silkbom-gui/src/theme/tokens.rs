@@ -436,6 +436,14 @@ pub fn github_mark_tint(ctx: &Context) -> Color32 {
     }
 }
 
+/// Gitee 徽标浅色用官网品牌红；暗色按其色相提亮，保证深色背景下可辨，不跟随用户主题色。
+pub fn gitee_mark_tint(ctx: &Context) -> Color32 {
+    match Mode::from_ctx(ctx) {
+        Mode::Light => Color32::from_rgb(0xC7, 0x1D, 0x23),
+        Mode::Dark => Color32::from_rgb(0xF0, 0x51, 0x4E),
+    }
+}
+
 fn rgb(h: Color32) -> (f32, f32, f32) {
     (
         h.r() as f32 / 255.0,
