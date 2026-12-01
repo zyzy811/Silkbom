@@ -77,3 +77,7 @@ desktop.ini
 
 # --- 验证截图（大体积证据，保留在本地供查看，不入库）---
 dist/bom_test_screenshot.png
+
+# --- WorkBuddy 会话记忆：仅长期约定入库，会话日志留在本地 ---
+.workbuddy/memory/*.md
+!.workbuddy/memory/MEMORY.md
