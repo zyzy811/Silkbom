@@ -13,7 +13,8 @@ use egui::{
 };
 
 use crate::theme::{
-    current, github_mark_tint, AccentChoice, FONT_BODY, ICON_REGULAR, RADIUS_FULL, SPACE_1, SPACE_2,
+    current, github_mark_tint, pressed_fill, AccentChoice, FONT_BODY, ICON_REGULAR, RADIUS_FULL,
+    SPACE_1, SPACE_2,
 };
 
 pub const REPO_URL: &str = "https://github.com/zyzy811/Silkbom";
@@ -50,8 +51,8 @@ fn paint_mark(ui: &Ui, tint: egui::Color32, rect: Rect) {
     );
 }
 
-/// 画一个可点击的 GitHub 徽章；调用方负责在 clicked 时打开 `REPO_URL`。
-pub fn badge(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>) -> Response {
+/// 胶囊控件共用绘制：徽标与「检查更新」按钮同高、同圆角、同描边、同反馈。
+fn capsule(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>, mark: bool) -> Response {
     let palette = current(ui.ctx(), accent).palette;
     let galley = text.into().into_galley(
         ui,
@@ -60,8 +61,9 @@ pub fn badge(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>) -> 
         FontSelection::FontId(FontId::proportional(FONT_BODY)),
     );
     let icon_size = ICON_REGULAR;
+    let icon_width = if mark { icon_size + SPACE_2 } else { 0.0 };
     let desired = Vec2::new(
-        galley.size().x + icon_size + SPACE_2 + SPACE_1 * 2.0,
+        galley.size().x + icon_width + SPACE_1 * 2.0,
         galley.size().y + SPACE_2,
     );
     let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
@@ -78,21 +80,40 @@ pub fn badge(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>) -> 
             egui::Stroke::new(1.0, palette.primary),
             egui::StrokeKind::Inside,
         );
-        let icon_rect = Rect::from_min_size(
-            pos2(rect.min.x + SPACE_1, rect.center().y - icon_size / 2.0),
-            vec2(icon_size, icon_size),
-        );
-        paint_mark(ui, github_mark_tint(ui.ctx()), icon_rect);
+        if response.is_pointer_button_down_on() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(RADIUS_FULL as u8),
+                pressed_fill(palette.primary),
+            );
+        }
+        let text_x = if mark {
+            let icon_rect = Rect::from_min_size(
+                pos2(rect.min.x + SPACE_1, rect.center().y - icon_size / 2.0),
+                vec2(icon_size, icon_size),
+            );
+            paint_mark(ui, github_mark_tint(ui.ctx()), icon_rect);
+            icon_rect.max.x + SPACE_1
+        } else {
+            rect.min.x + SPACE_1
+        };
         ui.painter().galley(
-            pos2(
-                icon_rect.max.x + SPACE_1,
-                rect.center().y - galley.size().y / 2.0,
-            ),
+            pos2(text_x, rect.center().y - galley.size().y / 2.0),
             galley,
             palette.text,
         );
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// 画一个可点击的 GitHub 徽章；调用方负责在 clicked 时打开 `REPO_URL`。
+pub fn badge(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>) -> Response {
+    capsule(ui, accent, text, true)
+}
+
+/// 与徽标同款同高的胶囊按钮，供「检查更新」等关于页次级操作使用。
+pub fn pill_button(ui: &mut Ui, accent: AccentChoice, text: impl Into<WidgetText>) -> Response {
+    capsule(ui, accent, text, false)
 }
 
 #[cfg(test)]

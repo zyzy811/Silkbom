@@ -56,6 +56,8 @@ CloseApplications=yes
 CloseApplicationsFilter={#MyAppExeName},{#MyCliExeName}
 RestartApplications=no
 ; Inno Setup 7 内建绿色模式：/PORTABLE=1 时不写卸载器/控制面板
+; 安装器图标与两个 exe 内嵌资源同源（多尺寸 ico）；卸载器图标自动跟随。
+SetupIconFile=..\..\assets\ibom\ibom.ico
 OutputBaseFilename=Silkbom-{#AppVersion}-windows-x86_64-setup
 OutputDir={#SourceDir}
 Compression=lzma2

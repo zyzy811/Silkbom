@@ -182,30 +182,27 @@ fn config_and_about(app: &mut SilkbomApp, ui: &mut Ui) {
 
     Card::new().heading(tr("page.about")).show(ui, |ui| {
         ui.take_available_width();
-        let link = github::badge(
-            ui,
-            app.settings.accent,
-            format!("Silkbom v{}", silkbom::version::VERSION),
-        )
-        .on_hover_text(tr("app.github_repo"));
-        if link.clicked() {
-            app.open_path(Path::new(github::REPO_URL));
-        }
-
-        ui.add_space(SPACE_2);
         ui.horizontal(|ui| {
-            let state = updater::state();
-            let button = ui.add(
-                Button::new(tr("app.check_update"))
-                    .size(ButtonSize::Small)
-                    .outline(),
-            );
-            outline_press_feedback(ui, &button, app.settings.accent);
+            let link = github::badge(
+                ui,
+                app.settings.accent,
+                format!("Silkbom v{}", silkbom::version::VERSION),
+            )
+            .on_hover_text(tr("app.github_repo"));
+            if link.clicked() {
+                app.open_path(Path::new(github::REPO_URL));
+            }
+
+            ui.add_space(SPACE_2);
+            let button = github::pill_button(ui, app.settings.accent, tr("app.check_update"));
             if button.clicked() {
                 updater::spawn_check();
             }
+        });
 
-            ui.add_space(SPACE_1);
+        ui.add_space(SPACE_1);
+        ui.horizontal(|ui| {
+            let state = updater::state();
             match state {
                 UpdateState::Idle => {}
                 UpdateState::Checking => {

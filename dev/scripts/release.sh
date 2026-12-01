@@ -4,20 +4,19 @@
 # 产出（全部落在 dist/release/，gitignore）：
 #   Silkbom-<ver>-windows-x86_64-setup.exe   Inno Setup 安装包
 #   Silkbom-<ver>-windows-x86_64-portable.zip 绿色版（GUI + CLI）
-#   Silkbom-<ver>-windows-x86_64-gui.exe
-#   Silkbom-<ver>-windows-x86_64-cli.exe
-#   SHA256SUMS.txt                           所有产物的 sha256
-#   latest.json                              GUI 检查更新读取的清单
+#   latest.json                              GUI 检查更新读取的清单（内含 sha256）
 #
 # 用法：
 #   bash dev/scripts/release.sh --dry-run     # 本地构建 + 校验，不上传
 #   bash dev/scripts/release.sh --upload      # 构建 + 上传 GitHub Release
-#   bash dev/scripts/release.sh --verify-only # 只校验已有产物的 SHA256SUMS
+#   bash dev/scripts/release.sh --verify-only # 按 latest.json 校验已有产物
 #
 # 设计要点：
 # - 版本从 workspace Cargo.toml 读取，单一真值；.iss 通过 /D 注入，不硬编码。
+# - 只发布安装包与绿色包两种成品；裸 exe 不上传，避免用户拿错版本。
 # - sha256 只做下载完整性校验（传输损坏/断点续传），不是来源认证；
-#   清单与资产同宿 GitHub Release，无签名（开发阶段、无外部用户）。
+#   摘要写在 latest.json 里供 GUI 与本地校验复用，GitHub Release 自身也提供 digest，
+#   因此不再单独产出 SHA256SUMS.txt（开发阶段、无外部用户）。
 # - --upload 需要 gh CLI 已登录；缺失时报错退出，不静默跳过。
 
 set -euo pipefail
@@ -45,8 +44,23 @@ BASE="Silkbom-$VERSION-windows-x86_64"
 echo "[release] version=$VERSION tag=$TAG mode=$MODE"
 
 if [[ "$MODE" == "--verify-only" ]]; then
-  [[ -f "$RELEASE/SHA256SUMS.txt" ]] || { echo "MISSING: SHA256SUMS.txt" >&2; exit 1; }
-  (cd "$RELEASE" && sha256sum -c SHA256SUMS.txt)
+  [[ -f "$RELEASE/latest.json" ]] || { echo "MISSING: latest.json" >&2; exit 1; }
+  python3 - "$RELEASE" <<'PY'
+import hashlib, json, pathlib, sys
+
+out = pathlib.Path(sys.argv[1])
+manifest = json.loads((out / "latest.json").read_text(encoding="utf-8"))
+for asset in manifest["assets"]:
+    path = out / asset["name"]
+    if not path.is_file():
+        raise SystemExit(f"MISSING: {asset['name']}")
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if len(data) != asset["size"] or digest != asset["sha256"]:
+        raise SystemExit(f"MISMATCH: {asset['name']} size={len(data)} sha256={digest}")
+    print(f"{asset['name']}: OK")
+print("all checksums verified against latest.json")
+PY
   echo "[release] OK: all checksums verified"
   exit 0
 fi
@@ -107,10 +121,6 @@ PY
 [[ -f "$ZIP_OUT" ]] || { echo "MISSING: portable zip" >&2; exit 1; }
 unzip -t "$ZIP_OUT" >/dev/null || { echo "INVALID: portable zip" >&2; exit 1; }
 
-# ---------- 校验和 ----------
-echo "[release] computing SHA256SUMS.txt ..."
-(cd "$RELEASE" && sha256sum "$BASE-gui.exe" "$BASE-cli.exe" "$BASE-setup.exe" "$BASE-portable.zip" > SHA256SUMS.txt)
-
 # ---------- latest.json ----------
 PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RELEASE_URL="https://github.com/zyzy811/Silkbom/releases/download/$TAG"
@@ -134,8 +144,6 @@ assets = []
 for kind, filename in [
     ("setup", f"{base}-setup.exe"),
     ("portable", f"{base}-portable.zip"),
-    ("gui", f"{base}-gui.exe"),
-    ("cli", f"{base}-cli.exe"),
 ]:
     path = out_dir / filename
     assets.append({
@@ -159,7 +167,6 @@ manifest = {
 print("[release] wrote latest.json")
 PY
 
-(cd "$RELEASE" && sha256sum -c SHA256SUMS.txt)
 echo "[release] OK: dry-run artifacts ready in ${RELEASE#"$ROOT"/}"
 
 # ---------- 上传 ----------
@@ -171,7 +178,6 @@ if [[ "$MODE" == "--upload" ]]; then
       --target "$(git rev-parse HEAD)"
   fi
   gh release upload "$TAG" \
-    "$SETUP_OUT" "$ZIP_OUT" "$GUI_OUT" "$CLI_OUT" "$RELEASE/latest.json" \
-    "$RELEASE/SHA256SUMS.txt" --clobber
+    "$SETUP_OUT" "$ZIP_OUT" "$RELEASE/latest.json" --clobber
   echo "[release] OK: uploaded"
 fi

@@ -42,9 +42,9 @@
 ## 发布与自动更新
 
 - 版本唯一真值是 workspace `Cargo.toml` 的 `[workspace.package] version`，发布脚本从 cargo metadata 读取，`.iss` 经 `/DAppVersion` 注入，不手工改版本号。
-- `bash dev/scripts/release.sh --dry-run` 构建并校验全部产物（落在 gitignore 的 `dist/release/`）：Setup.exe、绿色 zip、GUI/CLI 裸 exe、`SHA256SUMS.txt` 与 `latest.json`。`--verify-only` 只复核校验和。
-- `--upload` 需要本机安装并登录 `gh` CLI；它创建/复用 `v<version>` Release 并上传全部资产。清单地址是 `releases/latest/download/latest.json`，GUI「关于」页的「检查更新」读它做版本比较。
-- sha256 只做下载完整性校验（传输损坏/断点续传），不是来源认证：开发阶段无外部用户，清单与资产同宿 GitHub Release，不做签名验签。
+- `bash dev/scripts/release.sh --dry-run` 构建发布产物（落在 gitignore 的 `dist/release/`）：Setup.exe、绿色 zip、`latest.json`。GUI/CLI 裸 exe 只是安装器与 zip 的中间输入，不上传；`--verify-only` 按 `latest.json` 的 size/sha256 复核成品。
+- `--upload` 需要本机安装并登录 `gh` CLI；它创建/复用 `v<version>` Release，只上传 Setup.exe、绿色 zip 与 `latest.json` 三个资产。清单地址是 `releases/latest/download/latest.json`，GUI「关于」页的「检查更新」读它做版本比较。
+- sha256 只做下载完整性校验（传输损坏/断点续传），不是来源认证：开发阶段无外部用户，清单与资产同宿 GitHub Release，不做签名验签。GitHub Release 自身已提供资产 digest，因此不再单独产出 `SHA256SUMS.txt`。
 - 安装器 `dev/installer/Silkbom.iss`：固定 AppId、`CloseApplications` 关闭占用进程、配置留在 `%APPDATA%\Silkbom`（安装器不触碰）、`/PORTABLE=1` 绿色模式；静默升级参数为 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /updated`。
 - GUI 更新链路（只读 → 下载 → 校验 → 启动安装器 → 自动退出）在 `crates/silkbom-gui/src/updater.rs`；新增依赖理由：ureq（同步 HTTP，后台线程调用，rustls 无 C 依赖）、sha2（与 root 同版本，校验下载完整性）。
 - 新增/改动更新文案必须同步 `locales/{en,zh-CN}.yml`，两文件键集合保持一致。
