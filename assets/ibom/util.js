@@ -77,7 +77,7 @@ function flashCopyFeedback(btn, ok) {
   if (!btn._copyFeedbackOrig) {
     btn._copyFeedbackOrig = {
       html: btn.innerHTML,
-      title: btn.getAttribute("title"),
+      tip: btn.getAttribute("data-ant-tip"),
       aria: btn.getAttribute("aria-label"),
       i18nTitle: btn.getAttribute("data-i18n-title")
     };
@@ -93,14 +93,14 @@ function flashCopyFeedback(btn, ok) {
       + '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'
       + ' stroke-linejoin="round" d="M3 8.5l3.2 3.2L13 5"/></svg>';
   }
-  btn.setAttribute("title", label);
+  btn.setAttribute("data-ant-tip", label);
   btn.setAttribute("aria-label", label);
   btn.removeAttribute("data-i18n-title");
   btn._copyFeedbackTimer = setTimeout(function () {
     btn._copyFeedbackTimer = null;
     btn.innerHTML = orig.html;
     btn.classList.remove("copy-feedback-ok", "copy-feedback-fail");
-    if (orig.title !== null) btn.setAttribute("title", orig.title); else btn.removeAttribute("title");
+    if (orig.tip !== null) btn.setAttribute("data-ant-tip", orig.tip); else btn.removeAttribute("data-ant-tip");
     if (orig.aria !== null) btn.setAttribute("aria-label", orig.aria); else btn.removeAttribute("aria-label");
     if (orig.i18nTitle !== null) btn.setAttribute("data-i18n-title", orig.i18nTitle);
   }, COPY_FEEDBACK_MS);
@@ -1413,7 +1413,7 @@ window.IBOM.ui = (function () {
     var themeAware = vars.some(function (v) { return IBOM.render.isThemeColorVar(v); });
     var hint = label + "\n" + IBOM.i18n.text("menu.colorResetHint");
     if (themeAware) hint += "\n" + IBOM.i18n.text("menu.colorThemeScope");
-    btn.title = hint;
+    btn.setAttribute("data-ant-tip", hint);
     btn.setAttribute("aria-label", label);
     btn.setAttribute("data-color-vars", vars.join(","));
     btn.setAttribute("data-theme-aware", String(themeAware));
@@ -1497,7 +1497,7 @@ window.IBOM.ui = (function () {
         return s.trim();
       }).filter(Boolean);
       if (!vars.length) continue;
-      var label = slot.getAttribute("title") || slot.dataset.label ||
+      var label = slot.getAttribute("data-ant-tip") || slot.dataset.label ||
         IBOM.i18n.text("menu.colorHint");
       var swatch = createColorSwatch({ vars: vars, label: label });
       slot.replaceWith(swatch);
@@ -1514,7 +1514,7 @@ window.IBOM.ui = (function () {
       var vars = (input.dataset.vars || "").split(",").filter(Boolean);
       input.checked = vars.every(function (v) { return enabled[v] !== false; });
       var label = IBOM.i18n.text("menu.colorEnabled");
-      input.title = label;
+      input.setAttribute("data-ant-tip", label);
       input.setAttribute("aria-label", label);
     }
   }

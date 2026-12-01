@@ -70,11 +70,25 @@ function setExactRefMode(enabled) {
 
 // 按钮/搜索框语义同步：aria-pressed 与 placeholder 都跟随 exactRefMode；
 // data-i18n-placeholder 一并改写，语言切换后仍指向正确的文案 key。
+// 状态靠两套 Lucide 图标表达（icon-on=精确 equal，icon-off=模糊 ≈），tooltip 同步当前模式。
 function refreshExactRefButton() {
   var btn = document.getElementById("exact-ref-btn");
   var input = document.getElementById("reflookup");
   var on = !!IBOM.state.settings.exactRefMode;
-  if (btn) btn.setAttribute("aria-pressed", on ? "true" : "false");
+  if (btn) {
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    var tipKey = on ? "menu.exactRefHint" : "menu.fuzzyRefHint";
+    btn.setAttribute("data-i18n-title", tipKey);
+    var label = IBOM.i18n.text(tipKey);
+    // 只更新自定义 tooltip 缓存；写 title 会让浏览器在 hover 中点击后弹出原生气泡。
+    btn.setAttribute("data-ant-tip", label);
+    btn.setAttribute("aria-label", label);
+    if (ibomState.refreshTooltipFor) ibomState.refreshTooltipFor(btn, label);
+    var onIcon = btn.querySelector(".icon-on");
+    var offIcon = btn.querySelector(".icon-off");
+    if (onIcon) onIcon.style.display = on ? "" : "none";
+    if (offIcon) offIcon.style.display = on ? "none" : "";
+  }
   if (input) {
     var key = on ? "menu.refLookupExactPlaceholder" : "menu.refLookup";
     input.setAttribute("data-i18n-placeholder", key);
@@ -524,7 +538,7 @@ function populateMetadata() {
   var sourceSha16 = (typeof config !== "undefined" && config.source_sha16) || "";
   if (shaEl) {
     shaEl.textContent = sourceSha16 ? ("sha " + sourceSha16) : "";
-    shaEl.title = sourceSha16
+    shaEl.setAttribute("data-ant-tip", sourceSha16)
       ? IBOM.i18n.text("menu.shaHint").replace("{sha}", sourceSha16)
       : "";
     shaEl.hidden = !sourceSha16;
@@ -534,7 +548,7 @@ function populateMetadata() {
   }
   [["title", titleEl], ["revision", revEl], ["date", dateEl]].forEach(function(pair) {
     pair[1].hidden = !hasValue(meta[pair[0]]);
-    pair[1].title = pair[1].textContent;
+    pair[1].setAttribute("data-ant-tip", pair[1].textContent);
   });
   document.getElementById("board-info").hidden = titleEl.hidden;
   document.getElementById("revision-info").hidden = revEl.hidden && dateEl.hidden;
@@ -542,7 +556,7 @@ function populateMetadata() {
   var variantElement = document.getElementById("variant");
   var hasVariant = typeof variant === "string" && variant.trim() !== "";
   variantElement.textContent = hasVariant ? IBOM.i18n.text("menu.variantLabel") + ": " + variant : "";
-  variantElement.title = variantElement.textContent;
+  variantElement.setAttribute("data-ant-tip", variantElement.textContent);
   variantElement.hidden = !hasVariant;
   var fp_f = 0,
     fp_b = 0,
@@ -1123,7 +1137,7 @@ function updateCheckboxColumnsSummary() {
   var text = formatCheckboxColumnList(IBOM.state.settings.checkboxes || [],
     IBOM.state.settings.markWhenChecked);
   el.textContent = text;
-  el.title = text;
+  el.setAttribute("data-ant-tip", text);
 }
 
 function refreshMarkWhenCheckedSeg() {
@@ -1282,7 +1296,7 @@ function renderCheckboxEditorRows() {
     var markOn = ibomState.ui.cbEditor.markId === row.id;
     var mark = document.createElement("label");
     mark.className = "ant-radio cb-editor-mark" + (markOn ? " cb-editor-mark-on" : "");
-    mark.title = IBOM.i18n.text("menu.markWhenChecked");
+    mark.setAttribute("data-ant-tip", IBOM.i18n.text("menu.markWhenChecked"));
     var markInput = document.createElement("input");
     markInput.type = "radio";
     markInput.name = "cb-editor-mark";
@@ -1366,7 +1380,7 @@ function updateCheckboxEditorPreview() {
   var text = IBOM.i18n.text("menu.checkboxColumnsPreview") + ": " +
     formatCheckboxColumnList(names, markName);
   preview.textContent = text;
-  preview.title = text;  // 省略后用 tooltip 看全名
+  preview.setAttribute("data-ant-tip", text);  // 省略后用 tooltip 看全名
 }
 
 function commitCheckboxColumnsEditor() {

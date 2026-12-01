@@ -116,7 +116,7 @@ function updateNetBadge(net) {
   var name = (IBOM.render && net === IBOM.render.NO_NET_COPPER)
     ? IBOM.i18n.text("menu.ctxNoNetTitle") : String(net);
   if (nameEl) nameEl.textContent = name;
-  badge.title = name;
+  badge.setAttribute("data-ant-tip", name);
   badge.hidden = false;
 }
 
@@ -1450,7 +1450,7 @@ function renderQuantityCell(td, references) {
   var badge = document.createElement("span");
   badge.className = "ant-badge-count";
   if (hit) {
-    badge.setAttribute("title", m + " / " + total);
+    badge.setAttribute("data-ant-tip", m + " / " + total);
     var mEl = document.createElement("span");
     mEl.className = "badge-hit";
     mEl.textContent = m;
@@ -1466,7 +1466,7 @@ function renderQuantityCell(td, references) {
     td.classList.add("quantity-hit");
   } else {
     badge.textContent = total;
-    badge.setAttribute("title", String(total));
+    badge.setAttribute("data-ant-tip", String(total));
     td.classList.remove("quantity-hit");
   }
   td.textContent = "";

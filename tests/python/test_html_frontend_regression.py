@@ -528,6 +528,19 @@ def filter_switch_empty_and_reveal(page):
     page.wait_for_timeout(250)
 
 
+def no_native_title(page):
+    """全局门禁：任何元素都不得带原生 title，提示统一走 data-ant-tip。"""
+    out = page.evaluate("""() => {
+      const titles = [...document.querySelectorAll('[title]')];
+      const tips = [...document.querySelectorAll('[data-ant-tip]')];
+      return {titles: titles.length,
+              sample: titles.slice(0, 5).map(e => e.outerHTML.slice(0, 120)),
+              tips: tips.length};
+    }""")
+    check(out["titles"] == 0 and out["tips"] > 20,
+          "no native title; all tooltips use data-ant-tip", f"out={out}")
+
+
 def copy_feedback(page):
     """复制按钮：成功后短暂变为对号 + 已复制，随后自动恢复。"""
     page.evaluate("() => document.getElementById('copy').click()")
@@ -535,18 +548,20 @@ def copy_feedback(page):
     on = page.evaluate("""() => {
       const b = document.getElementById('copy');
       return {ok: b.classList.contains('copy-feedback-ok'),
-        title: b.getAttribute('title'), aria: b.getAttribute('aria-label'),
+        tip: b.getAttribute('data-ant-tip'), aria: b.getAttribute('aria-label'),
+        nativeTitle: b.getAttribute('title'),
         check: !!b.querySelector('path[d^="M3 8.5"]')};
     }""")
-    check(on["ok"] and on["title"] == "已复制" and on["aria"] == "已复制" and on["check"],
+    check(on["ok"] and on["tip"] == "已复制" and on["aria"] == "已复制"
+          and on["nativeTitle"] is None and on["check"],
           "copy button shows checkmark and copied label on success", f"on={on}")
     page.wait_for_timeout(1900)
     off = page.evaluate("""() => {
       const b = document.getElementById('copy');
       return {ok: b.classList.contains('copy-feedback-ok'),
-        title: b.getAttribute('title'), icon: !!b.querySelector('rect')};
+        tip: b.getAttribute('data-ant-tip'), icon: !!b.querySelector('rect')};
     }""")
-    check(not off["ok"] and off["icon"] and "复制" in off["title"],
+    check(not off["ok"] and off["icon"] and "复制" in off["tip"],
           "copy feedback restores original icon and label", f"off={off}")
 
 
@@ -825,16 +840,18 @@ def settings_ui(page):
       parent.checked = false; parent.dispatchEvent(new Event('change', {bubbles: true}));
       const silk = document.querySelector('[data-color-vars="--pcb-silk-text"]');
       const byParent = {aria: silk.getAttribute('aria-disabled'),
-                        pointer: getComputedStyle(silk).pointerEvents, title: silk.title};
+                        pointer: getComputedStyle(silk).pointerEvents,
+                        tip: silk.getAttribute('data-ant-tip')};
       const pcb = document.querySelector('[data-color-vars="--pcb-edge"]');
       IBOM.render.setColorEnabled('--pcb-edge', false);
       const byOverride = {aria: pcb.getAttribute('aria-disabled'),
-                          pointer: getComputedStyle(pcb).pointerEvents, title: pcb.title};
+                          pointer: getComputedStyle(pcb).pointerEvents,
+                          tip: pcb.getAttribute('data-ant-tip')};
       IBOM.render.setColorEnabled('--pcb-edge', true);
       parent.checked = old; parent.dispatchEvent(new Event('change', {bubbles: true}));
       return {byParent, byOverride};
     }""")
-    check(all(t["aria"] == "true" and t["pointer"] == "auto" and t["title"]
+    check(all(t["aria"] == "true" and t["pointer"] == "auto" and t["tip"]
               for t in (tips["byParent"], tips["byOverride"])),
           "disabled swatches keep tooltip available in every disable path", f"tips={tips}")
 
@@ -1659,7 +1676,8 @@ def row_locate_behavior(page):
 
 def row_highlight_mode_button(page):
     # 工具栏按钮与设置面板是同一个「点击/悬停高亮」开关：双向同步状态、
-    # storage、aria-pressed、title/data-i18n-title 与行光标类。
+    # storage、aria-pressed、data-ant-tip/data-i18n-title 与行光标类。
+    # 这三个按钮不写原生 title，避免点击后浏览器在自定义气泡外再弹原生气泡。
     out = page.evaluate("""() => {
       const btn = document.getElementById('highlight-mode-btn');
       const cb = document.getElementById('highlightRowOnClickCheckbox');
@@ -1669,7 +1687,8 @@ def row_highlight_mode_button(page):
       function snap() {
         return {
           pressed: btn.getAttribute('aria-pressed'),
-          title: btn.getAttribute('title'),
+          tip: btn.getAttribute('data-ant-tip'),
+          nativeTitle: btn.getAttribute('title'),
           aria: btn.getAttribute('aria-label'),
           i18n: btn.getAttribute('data-i18n-title'),
           checked: cb.checked,
@@ -1700,7 +1719,8 @@ def row_highlight_mode_button(page):
             and initial["state"] is True and initial["stored"] == "true"
             and initial["clickCursor"] is True
             and initial["i18n"] == "menu.highlightRowClickHint"
-            and initial["title"] == out["clickHint"]
+            and initial["tip"] == out["clickHint"]
+            and initial["nativeTitle"] is None
             and initial["aria"] == out["clickHint"])
     check(base, "highlight mode toolbar button starts in click mode",
           f"initial={initial}")
@@ -1708,12 +1728,15 @@ def row_highlight_mode_button(page):
                 and hover["state"] is False and hover["stored"] == "false"
                 and hover["clickCursor"] is False
                 and hover["i18n"] == "menu.highlightRowHoverHint"
-                and hover["title"] == out["hoverHint"]
+                and hover["tip"] == out["hoverHint"]
+                and hover["nativeTitle"] is None
                 and hover["aria"] == out["hoverHint"]
                 and click["pressed"] == "true" and click["checked"] is True
                 and click["state"] is True and click["stored"] == "true"
                 and click["clickCursor"] is True
-                and click["i18n"] == "menu.highlightRowClickHint")
+                and click["i18n"] == "menu.highlightRowClickHint"
+                and click["tip"] == out["clickHint"]
+                and click["nativeTitle"] is None)
     check(switched, "toolbar button toggles click/hover highlight mode both ways",
           f"hover={hover} click={click}")
     check(via_checkbox["pressed"] == "false" and via_checkbox["checked"] is False
@@ -2076,7 +2099,7 @@ def checkbox_columns_editor(page):
         radioInputs: document.querySelectorAll('#cb-editor-popup .cb-editor-mark input[type=radio]').length,
         radioChecked: document.querySelectorAll('#cb-editor-popup .cb-editor-mark input:checked').length,
         values: [...document.querySelectorAll('#cb-editor-popup .cb-editor-name')].map(i => i.value),
-        preview: preview.textContent, previewTitle: preview.title,
+        preview: preview.textContent, previewTip: preview.getAttribute('data-ant-tip'),
         ellipsis: [cs.overflow, cs.textOverflow, cs.whiteSpace]};
     }""")
     check(opened["visible"] and opened["dialog"] and opened["rows"] == 2
@@ -2086,7 +2109,7 @@ def checkbox_columns_editor(page):
           "mark column uses real radio inputs (single choice, not switch/checkbox)",
           f"radios={opened['radioInputs']} checked={opened['radioChecked']}")
     check(opened["preview"].startswith("列串预览: 标记·已焊接, 空贴")
-          and opened["previewTitle"] == opened["preview"]
+          and opened["previewTip"] == opened["preview"]
           and opened["ellipsis"] == ["hidden", "ellipsis", "nowrap"],
           "column preview puts mark first and ellipsizes long lists with full title",
           f"preview={opened['preview']} ellipsis={opened['ellipsis']}")
@@ -2423,6 +2446,7 @@ def main():
         page.on("pageerror", lambda e: errors.append(str(e)))
         try:
             silkbom_basics(page, errors)
+            no_native_title(page)
             bom_virtual_window(page, errors)
             exact_ref_mode(page, errors)
             filter_switch_empty_and_reveal(page)

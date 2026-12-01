@@ -16,7 +16,7 @@ use egui::{
 };
 use elegance::Popover;
 
-use crate::theme::{FIELD_ROW_HEIGHT, FONT_SMALL};
+use crate::theme::{with_alpha, FIELD_ROW_HEIGHT, FONT_SMALL};
 use crate::widgets::segmented;
 
 /// 弹窗固定宽度（含 elegance Popover 的 12px 内边距两侧）。
@@ -233,9 +233,27 @@ pub fn portrait_color_picker(ui: &mut Ui, id_salt: &'static str, color: &mut Col
     let (rect, trigger) = ui.allocate_exact_size(vec2(width, FIELD_ROW_HEIGHT), Sense::click());
     if ui.is_rect_visible(rect) {
         let radius = CornerRadius::same(RADIUS);
+        // 与描边按钮同款反馈：悬停/按下时边框转 text_muted，并叠一层淡底。
+        let is_down = trigger.is_pointer_button_down_on();
+        let is_hovered = trigger.hovered();
+        let fill = if is_down {
+            with_alpha(p.text_muted, 30)
+        } else if is_hovered {
+            with_alpha(p.text_muted, 20)
+        } else {
+            Color32::TRANSPARENT
+        };
+        let border = if is_down || is_hovered {
+            p.text_muted
+        } else {
+            p.border
+        };
         ui.painter().rect_filled(rect, radius, p.input_bg);
+        if fill != Color32::TRANSPARENT {
+            ui.painter().rect_filled(rect, radius, fill);
+        }
         ui.painter()
-            .rect_stroke(rect, radius, Stroke::new(1.0, p.border), StrokeKind::Inside);
+            .rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let block = Rect::from_min_size(
             pos2(rect.left() + 6.0, rect.center().y - PREVIEW_SIZE * 0.5),
             vec2(PREVIEW_SIZE, PREVIEW_SIZE),

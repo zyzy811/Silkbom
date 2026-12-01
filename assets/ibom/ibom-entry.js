@@ -117,8 +117,8 @@ function syncTopTogglePosition(collapsed) {
   toptoggle.style.top = topHeight + "px";
 }
 
-// 全局单元素 tooltip：原生 title 延迟长且样式不可控；挂 topmostdiv 取深色令牌，
-// 首次 hover 转存 data-ant-tip 避免双提示。Switch 保留原生 checkbox，仅补语义。
+// 全局单元素 tooltip：统一走 data-ant-tip，页面不留 title，避免原生气泡；
+// 挂 topmostdiv 取深色令牌。Switch 保留原生 checkbox，仅补语义。
 function initSwitchAria() {
   function sync(input) {
     var sw = input.closest && input.closest(".ant-switch");
@@ -161,18 +161,31 @@ function initAntFeedback() {
     current = null;
   }
 
+  function setTipText(text) {
+    tip.textContent = "";
+    tip.appendChild(document.createTextNode(text));
+    tip.appendChild(arrow); // 箭头始终在末尾
+  }
+
   function show(el) {
     if (!el) return;
     if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
     var text = el.getAttribute("data-ant-tip");
     if (!text) return;
-    tip.textContent = "";
-    tip.appendChild(document.createTextNode(text));
-    tip.appendChild(arrow); // 箭头始终在末尾
+    setTipText(text);
     tip.classList.add("show");
     position(el);
     current = el;
   }
+
+  // 状态切换时刷新正在显示的气泡：hover 中点击按钮，文案已变但气泡仍显示
+  // 旧文本（show 只在首次读取缓存）。仅当气泡属于该元素时更新，避免串台。
+  // 挂到共享 ibomState 供工具栏三个 refresh 调用（tip/current 是本函数私有）。
+  ibomState.refreshTooltipFor = function (el, text) {
+    if (current !== el || !tip.classList.contains("show")) return;
+    setTipText(text);
+    position(el);
+  };
 
   // 定位：优先置于目标上方居中，顶部空间不足时翻到下方。
   function position(el) {
@@ -194,20 +207,19 @@ function initAntFeedback() {
     tip.setAttribute("data-placement", placement);
   }
 
-  // 事件委托：mouseover 捕获带 title（或已缓存 data-ant-tip）的元素。
-  // 首次 hover 把原生 title 缓存到 data-ant-tip 并清空 title（避免浏览器
-  // 原生双提示）；之后 hover 直接读 data-ant-tip。语言切换后 applyToDom 会
-  // 重新写回 title，此时以新 title 为准刷新缓存。
+  // 事件委托：所有气泡统一走 data-ant-tip，页面不再保留 title，避免原生气泡。
+  // 兜底：动态节点若仍带 title，转成自定义气泡后清掉。
   document.addEventListener("mouseover", function (e) {
-    var el = e.target.closest("[title], [data-ant-tip]");
+    var el = e.target.closest("[data-ant-tip], [title]");
     if (!el) { hide(); return; }
     if (el === current) return;
-    var text = el.getAttribute("title");
-    if (text) {
-      el.setAttribute("data-ant-tip", text);
-      el.removeAttribute("title");
-    } else {
-      text = el.getAttribute("data-ant-tip");
+    var text = el.getAttribute("data-ant-tip");
+    if (!text) {
+      text = el.getAttribute("title");
+      if (text) {
+        el.setAttribute("data-ant-tip", text);
+        el.removeAttribute("title");
+      }
     }
     if (!text) { hide(); return; }
     if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }

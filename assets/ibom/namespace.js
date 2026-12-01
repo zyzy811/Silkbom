@@ -142,10 +142,12 @@ window.IBOM.i18n = (function () {
         "menu.dnpOutline": "DNP 外框",
         "menu.highlightRowClick": "点击高亮元件",
         "menu.highlightRowHover": "悬停高亮元件",
-        "menu.highlightRowClickHint": "点击 BOM 行时高亮元件",
-        "menu.highlightRowHoverHint": "悬停 BOM 行时高亮元件",
+        "menu.highlightRowClickHint": "当前：点击高亮。点一下 BOM 行才高亮元件。点击切换为悬停高亮。",
+        "menu.highlightRowHoverHint": "当前：悬停高亮。鼠标停在 BOM 行上就高亮。点击切换为点击高亮。",
         "menu.autoLocateOnRowClick": "定位到元件 / 网络",
         "menu.autoLocateOnRowClickHint": "行高亮时把元件或网络移到画布中心并缩放；悬停需停留片刻",
+        "menu.autoLocateOnHint": "当前：自动定位开。高亮后把元件或网络移到画布中心并缩放。点击关闭。",
+        "menu.autoLocateOffHint": "当前：自动定位关。高亮后不移动画布。点击开启。",
         "menu.redrawOnDrag": "拖动时连续重绘",
         "menu.highlightPin1": "高亮第一引脚",
         "menu.pin1.none": "不高亮",
@@ -224,6 +226,8 @@ window.IBOM.i18n = (function () {
         "menu.save.importMetadataMismatch": "配置文件元数据与当前元数据不匹配。\n\n页面元数据：\n{page}\n\n配置文件元数据：\n{file}\n\n确定仍要导入设置吗？",
         "menu.refLookup": "搜索位号、规格、封装",
         "menu.exactRefTitle": "精确位号匹配（输入完整位号）",
+        "menu.exactRefHint": "当前：精确匹配。输入完整位号才命中，如 U16。点击切换为模糊搜索。",
+        "menu.fuzzyRefHint": "当前：模糊搜索。可搜位号、规格、封装片段，如 opa。点击切换为精确匹配。",
         "menu.refLookupExactPlaceholder": "输入完整位号，如 C181",
         "menu.assemblyFilter": "装配类型",
         "menu.assemblyAll": "全选",
@@ -382,10 +386,12 @@ window.IBOM.i18n = (function () {
         "menu.dnpOutline": "DNP outline",
         "menu.highlightRowClick": "Highlight component on click",
         "menu.highlightRowHover": "Highlight component on hover",
-        "menu.highlightRowClickHint": "Highlight on BOM row click",
-        "menu.highlightRowHoverHint": "Highlight on BOM row hover",
+        "menu.highlightRowClickHint": "Current: click highlight. Click a BOM row to highlight it. Click to switch to hover highlight.",
+        "menu.highlightRowHoverHint": "Current: hover highlight. Rest the pointer on a BOM row to highlight it. Click to switch to click highlight.",
         "menu.autoLocateOnRowClick": "Locate component / net",
         "menu.autoLocateOnRowClickHint": "Center and zoom the highlighted component or net; hover needs a short dwell",
+        "menu.autoLocateOnHint": "Current: auto-locate on. Highlighting centers and zooms the component or net. Click to turn off.",
+        "menu.autoLocateOffHint": "Current: auto-locate off. Highlighting does not move the canvas. Click to turn on.",
         "menu.redrawOnDrag": "Redraw while dragging",
         "menu.highlightPin1": "Highlight pin 1",
         "menu.pin1.none": "None",
@@ -464,6 +470,8 @@ window.IBOM.i18n = (function () {
         "menu.save.importMetadataMismatch": "Settings file metadata does not match current metadata.\n\nPage metadata:\n{page}\n\nSettings file metadata:\n{file}\n\nPress OK if you would like to import settings anyway.",
         "menu.refLookup": "Search reference, value, footprint",
         "menu.exactRefTitle": "Exact reference match (full reference)",
+        "menu.exactRefHint": "Current: exact match. Enter a full reference such as U16. Click to switch to fuzzy search.",
+        "menu.fuzzyRefHint": "Current: fuzzy search. Matches reference, value or footprint fragments such as opa. Click to switch to exact match.",
         "menu.refLookupExactPlaceholder": "Full reference, e.g. C181",
         "menu.assemblyFilter": "Assembly type",
         "menu.assemblyAll": "Select all",
@@ -519,7 +527,7 @@ window.IBOM.i18n = (function () {
     if (!label) return;
     var clicked = checkbox.checked;
     label.textContent = text(clicked ? "menu.highlightRowClick" : "menu.highlightRowHover");
-    label.title = text(clicked ? "menu.highlightRowClickHint" : "menu.highlightRowHoverHint");
+    label.setAttribute("data-ant-tip", text(clicked ? "menu.highlightRowClickHint" : "menu.highlightRowHoverHint"));
   }
 
   // 把静态文案（含 tooltip）刷进 DOM；新插入的节点在下一次切语言时生效。
@@ -542,7 +550,8 @@ window.IBOM.i18n = (function () {
       if (node.hasAttribute("data-i18n-title")) {
         value = tr(node.getAttribute("data-i18n-title"));
         if (value !== undefined) {
-          node.setAttribute("title", value);
+          // 统一写自定义 tooltip 缓存；写 title 会弹出原生气泡。
+          node.setAttribute("data-ant-tip", value);
           // aria-label 优先于 title 作为无障碍名称，切语言必须同步。
           if (node.hasAttribute("aria-label")) node.setAttribute("aria-label", value);
         }

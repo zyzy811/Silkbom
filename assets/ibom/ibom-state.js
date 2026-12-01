@@ -257,6 +257,7 @@ function toggleFullscreen() {
 
 // 工具栏高亮模式按钮：按下=点击高亮，弹起=悬停高亮。title/aria-label
 // 与 data-i18n-title 一起切换，语言切换后仍指向当前模式的文案 key。
+// 状态靠两套 Lucide 图标表达（icon-on=点击，icon-off=悬停），aria-pressed 仅给读屏器。
 function refreshHighlightModeButton() {
   var btn = document.getElementById("highlight-mode-btn");
   if (!btn) return;
@@ -265,8 +266,15 @@ function refreshHighlightModeButton() {
   var key = clicked ? "menu.highlightRowClickHint" : "menu.highlightRowHoverHint";
   btn.setAttribute("data-i18n-title", key);
   var label = IBOM.i18n.text(key);
-  btn.setAttribute("title", label);
+  // 只更新自定义 tooltip 缓存；写 title 会让浏览器在 hover 中点击后弹出原生气泡。
+  btn.setAttribute("data-ant-tip", label);
   btn.setAttribute("aria-label", label);
+  // hover 中点击切换时气泡仍显示旧文案，同步刷新正在显示的气泡。
+  if (ibomState.refreshTooltipFor) ibomState.refreshTooltipFor(btn, label);
+  var onIcon = btn.querySelector(".icon-on");
+  var offIcon = btn.querySelector(".icon-off");
+  if (onIcon) onIcon.style.display = clicked ? "" : "none";
+  if (offIcon) offIcon.style.display = clicked ? "none" : "";
 }
 
 function setHighlightRowOnClick(value) {
@@ -286,9 +294,23 @@ function toggleHighlightRowOnClick() {
 }
 
 // 行高亮后是否自动把元件移到画布中心并缩放；纯偏好，切换不触发重绘。
+// 状态靠两套 Lucide 图标表达（icon-on=定位开，icon-off=定位关），tooltip 同步当前模式。
 function refreshAutoLocateButton() {
   var btn = document.getElementById("auto-locate-btn");
-  if (btn) btn.setAttribute("aria-pressed", !!IBOM.state.settings.autoLocateOnRowClick ? "true" : "false");
+  if (!btn) return;
+  var on = !!IBOM.state.settings.autoLocateOnRowClick;
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  var key = on ? "menu.autoLocateOnHint" : "menu.autoLocateOffHint";
+  btn.setAttribute("data-i18n-title", key);
+  var label = IBOM.i18n.text(key);
+  // 同上：避免点击后写回 title 触发原生 tooltip。
+  btn.setAttribute("data-ant-tip", label);
+  btn.setAttribute("aria-label", label);
+  if (ibomState.refreshTooltipFor) ibomState.refreshTooltipFor(btn, label);
+  var onIcon = btn.querySelector(".icon-on");
+  var offIcon = btn.querySelector(".icon-off");
+  if (onIcon) onIcon.style.display = on ? "" : "none";
+  if (offIcon) offIcon.style.display = on ? "none" : "";
 }
 
 function setAutoLocateOnRowClick(value) {

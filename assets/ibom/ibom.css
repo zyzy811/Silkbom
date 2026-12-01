@@ -2601,13 +2601,8 @@ a {
   color: var(--ui-text-dim);
 }
 
-/* 工具栏开关激活态：高亮模式、自动定位与精确位号并列，用主色淡底标识当前语义。 */
-#highlight-mode-btn[aria-pressed="true"],
-#auto-locate-btn[aria-pressed="true"],
-#exact-ref-btn[aria-pressed="true"] {
-  color: var(--ui-accent);
-  background: var(--ui-bg-option-selected);
-}
+/* 工具栏三个开关的状态改由两套 Lucide 图标 + tooltip 表达，不再用选中淡底；
+ * aria-pressed 仅保留给读屏器与状态同步，外观统一为普通描边按钮。 */
 
 /* ---- Ant Input：带 prefix 图标的输入框 ----------------------------------- */
 /* 搜索/筛选栏常驻：#bomdiv 已改 flex 布局，toolbar 是固定首行（不参与滚动），

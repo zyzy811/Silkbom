@@ -395,9 +395,13 @@ fn repository_links_are_shared_by_html_and_gui() {
         "GUI must point at both repositories"
     );
     assert!(
-        pages.contains("about_widgets::icon_button(")
+        pages.contains("Button::image_and_text(")
             && pages.contains("about_widgets::Repo::Gitee")
             && pages.contains("about_widgets::Repo::GitHub"),
-        "About card must render both repository icon buttons"
+        "About card must render both repository buttons with the shared style"
+    );
+    assert!(
+        pages.contains("inline_select(") && !pages.contains("egui::ComboBox"),
+        "About card must use the shared inline select style"
     );
 }

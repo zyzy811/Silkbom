@@ -78,7 +78,7 @@
     </div>
     <div id="bomcontrols">
       <div class="hideonprint menu ant-popover">
-        <button class="iobtn" data-i18n-title="menu.save.export" title="导出" aria-label="导出">
+        <button class="iobtn" data-i18n-title="menu.save.export" data-ant-tip="导出" aria-label="导出">
           <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></g></svg>
         </button>
         <div class="menu-content ant-popover-inner">
@@ -121,7 +121,7 @@
         </div>
       </div>
       <div class="hideonprint menu ant-popover">
-        <button class="statsbtn" data-i18n-title="menu.stats.title" title="板图统计" aria-label="板图统计">
+        <button class="statsbtn" data-i18n-title="menu.stats.title" data-ant-tip="板图统计" aria-label="板图统计">
           <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18"/><path d="M9 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></g></svg>
         </button>
         <div class="menu-content ant-popover-inner">
@@ -172,69 +172,69 @@
       <div class="button-group hideonprint" role="radiogroup" aria-label="BOM 行模式">
         <button id="bom-grouped-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeBomMode('grouped')"
-                data-i18n-title="menu.titleGrouped" title="合并BOM">
+                data-i18n-title="menu.titleGrouped" data-ant-tip="合并BOM">
           <svg viewBox="0 0 32 32" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linejoin="round"><rect width="29" height="29" x="1.5" y="1.5" stroke-width="2" rx="5" ry="5"/><path stroke-linecap="square" stroke-width="2" d="M6 10h4m4 0h5m4 0h3M6.1 22h3m3.9 0h5m4 0h4m-16-8h4m4 0h4"/><path stroke-linecap="null" d="M5 17.5h22M5 26.6h22M5 5.5h22"/></g></svg>
         </button>
         <button id="bom-ungrouped-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeBomMode('ungrouped')"
-                data-i18n-title="menu.titleUngrouped" title="展开BOM">
+                data-i18n-title="menu.titleUngrouped" data-ant-tip="展开BOM">
           <svg viewBox="0 0 32 32" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linejoin="round"><rect width="29" height="29" x="1.5" y="1.5" stroke-width="2" rx="5" ry="5"/><path stroke-linecap="square" stroke-width="2" d="M6 10h4m-4 8h3m-3 8h4"/><path stroke-linecap="null" d="M5 13.5h22m-22 8h22M5 5.5h22"/></g></svg>
         </button>
         <button id="bom-netlist-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeBomMode('netlist')"
-                data-i18n-title="menu.titleNetlist" title="网络清单">
+                data-i18n-title="menu.titleNetlist" data-ant-tip="网络清单">
           <svg viewBox="0 0 32 32" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor"><rect width="29" height="29" x="1.5" y="1.5" stroke-width="2" rx="5" ry="5"/><path stroke-width="2" d="M6 26l6-6v-8m13.8-6.3l-6 6v8"/><circle cx="11.8" cy="9.5" r="2.8" stroke-width="2"/><circle cx="19.8" cy="22.8" r="2.8" stroke-width="2"/></g></svg>
         </button>
       </div>
       <div class="button-group hideonprint" role="radiogroup" aria-label="视图组成">
         <button id="bom-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.setViewMode('bom-only')"
-                data-i18n-title="menu.titleBomOnly" title="仅 BOM">
+                data-i18n-title="menu.titleBomOnly" data-ant-tip="仅 BOM">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></g></svg>
         </button>
         <button id="bc-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.setViewMode('bom-canvas')"
-                data-i18n-title="menu.titleBomCanvas" title="BOM + PCB">
+                data-i18n-title="menu.titleBomCanvas" data-ant-tip="BOM + PCB">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></g></svg>
         </button>
         <button id="co-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.setViewMode('canvas-only')"
-                data-i18n-title="menu.titleCanvasOnly" title="仅 PCB">
+                data-i18n-title="menu.titleCanvasOnly" data-ant-tip="仅 PCB">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M11 9h4a2 2 0 0 0 2-2V3"/><circle cx="9" cy="9" r="2"/><path d="M7 21v-4a2 2 0 0 1 2-2h4"/><circle cx="15" cy="15" r="2"/></g></svg>
         </button>
       </div>
       <div class="button-group hideonprint" role="radiogroup" aria-label="排列方向">
         <button id="lr-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.setCanvasDir('left-right')"
-                data-i18n-title="menu.titleDirLR" title="左右排布">
+                data-i18n-title="menu.titleDirLR" data-ant-tip="左右排布">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></g></svg>
         </button>
         <button id="tb-btn" class="seg-btn seg-icon" role="radio" aria-checked="false"
                 onclick="IBOM.bom.setCanvasDir('top-bottom')"
-                data-i18n-title="menu.titleDirTB" title="上下排布">
+                data-i18n-title="menu.titleDirTB" data-ant-tip="上下排布">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/></g></svg>
         </button>
       </div>
       <div class="button-group hideonprint" role="radiogroup" aria-label="PCB布局">
         <button id="fl-btn" class="seg-btn" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeCanvasLayout('F')"
-                data-i18n-title="menu.titleOnlyFront" title="仅顶层">
+                data-i18n-title="menu.titleOnlyFront" data-ant-tip="仅顶层">
           <span data-i18n="menu.front">顶层</span>
         </button>
         <button id="fb-btn" class="seg-btn" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeCanvasLayout('FB')"
-                data-i18n-title="menu.titleBoth" title="顶层+底层">
+                data-i18n-title="menu.titleBoth" data-ant-tip="顶层+底层">
           <span data-i18n="menu.both">全部</span>
         </button>
         <button id="bl-btn" class="seg-btn" role="radio" aria-checked="false"
                 onclick="IBOM.bom.changeCanvasLayout('B')"
-                data-i18n-title="menu.titleOnlyBack" title="仅底层">
+                data-i18n-title="menu.titleOnlyBack" data-ant-tip="仅底层">
           <span data-i18n="menu.back">底层</span>
         </button>
       </div>
       <div class="hideonprint menu ant-popover">
         <button class="menubtn" onclick="IBOM.bom.openSettings()"
-                data-i18n-title="menu.settings" title="设置"
+                data-i18n-title="menu.settings" data-ant-tip="设置"
                 aria-label="设置">
           <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></g></svg>
         </button>
@@ -245,12 +245,12 @@
               <span class="settings-drawer-title ant-drawer-title" data-i18n="menu.settings">设置</span>
               <div class="settings-header-actions ant-drawer-extra">
                 <button id="themeToggleBtn" class="ant-btn ant-btn-icon" onclick="IBOM.bom.toggleTheme()"
-                        data-i18n-title="menu.toggleTheme" title="切换深色/浅色主题" aria-pressed="false">
+                        data-i18n-title="menu.toggleTheme" data-ant-tip="切换深色/浅色主题" aria-label="切换深色/浅色主题" aria-pressed="false">
                   <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m4.93-17.07-1.41 1.41M18.34 18.34l1.41 1.41M2 12h2M20 12h2M4.93 4.93l1.41 1.41M6.34 17.66l-1.41 1.41"/></g></svg>
                   <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
                 </button>
                 <button id="languageToggleBtn" class="ant-btn ant-btn-lang" onclick="IBOM.i18n.toggleLanguage()"
-                        data-i18n-title="menu.toggleLanguage" title="切换语言" aria-label="切换语言">
+                        data-i18n-title="menu.toggleLanguage" data-ant-tip="切换语言" aria-label="切换语言">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></g></svg>
                   <span id="langToggleLabel">中</span>
                 </button>
@@ -319,7 +319,7 @@
               </label>
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.holeEdge" data-i18n-title="menu.holeEdgeHint" title="机械孔落在画布背景上时的细轮廓；填充色不变">钻孔轮廓</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.holeEdge" data-i18n-title="menu.holeEdgeHint" data-ant-tip="机械孔落在画布背景上时的细轮廓；填充色不变">钻孔轮廓</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-hole-edge" data-label="钻孔轮廓颜色"></span>
                   <span class="ant-switch"><input type="checkbox" class="color-enable" data-vars="--pcb-hole-edge" checked onchange="IBOM.render.setColorEnabled(this.dataset.vars, this.checked)"><span class="ant-switch-handle"></span></span>
@@ -347,7 +347,7 @@
             <div id="fabricationSubLayers" class="settings-tree-children settings-tree-collapsed">
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.fabricationText" data-i18n-title="menu.fabricationTextHint" title="装配层印出的位号文字">装配位号</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.fabricationText" data-i18n-title="menu.fabricationTextHint" data-ant-tip="装配层印出的位号文字">装配位号</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-fab-text" data-label="装配位号颜色"></span>
                   <span class="ant-switch"><input id="fabricationTextCheckbox" type="checkbox" onchange="IBOM.bom.fabricationTextVisible(this.checked)"><span class="ant-switch-handle"></span></span>
@@ -355,7 +355,7 @@
               </label>
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.fabricationOutline" data-i18n-title="menu.fabricationOutlineHint" title="描边线条：线段、弧、圆、矩形等">装配线条</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.fabricationOutline" data-i18n-title="menu.fabricationOutlineHint" data-ant-tip="描边线条：线段、弧、圆、矩形等">装配线条</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-fab-edge" data-label="装配线条颜色"></span>
                   <span class="ant-switch"><input id="fabricationEdgeCheckbox" type="checkbox" checked onchange="IBOM.bom.fabricationEdgeVisible(this.checked)"><span class="ant-switch-handle"></span></span>
@@ -363,7 +363,7 @@
               </label>
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.fabricationGraphics" data-i18n-title="menu.fabricationGraphicsHint" title="填充多边形；未填充时显示轮廓">装配实心图形</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.fabricationGraphics" data-i18n-title="menu.fabricationGraphicsHint" data-ant-tip="填充多边形；未填充时显示轮廓">装配实心图形</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-fab-polygon" data-label="装配实心图形颜色"></span>
                   <span class="ant-switch"><input id="fabricationGraphicsCheckbox" type="checkbox" checked onchange="IBOM.bom.fabricationGraphicsVisible(this.checked)"><span class="ant-switch-handle"></span></span>
@@ -383,7 +383,7 @@
             <div id="silkSubLayers" class="settings-tree-children settings-tree-collapsed">
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.silkText" data-i18n-title="menu.silkTextHint" title="丝印层印出的位号文字">丝印位号</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.silkText" data-i18n-title="menu.silkTextHint" data-ant-tip="丝印层印出的位号文字">丝印位号</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-silk-text" data-label="丝印位号颜色"></span>
                   <span class="ant-switch"><input id="silkTextCheckbox" type="checkbox" checked onchange="IBOM.bom.silkTextVisible(this.checked)"><span class="ant-switch-handle"></span></span>
@@ -391,7 +391,7 @@
               </label>
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.silkOutline" data-i18n-title="menu.silkOutlineHint" title="描边线条：线段、弧、圆、矩形等">丝印线条</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.silkOutline" data-i18n-title="menu.silkOutlineHint" data-ant-tip="描边线条：线段、弧、圆、矩形等">丝印线条</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-silk-edge" data-label="丝印线条颜色"></span>
                   <span class="ant-switch"><input type="checkbox" class="color-enable" data-vars="--pcb-silk-edge" checked onchange="IBOM.render.setColorEnabled(this.dataset.vars, this.checked)"><span class="ant-switch-handle"></span></span>
@@ -399,7 +399,7 @@
               </label>
               <label class="ant-form-item ant-tree-treenode ant-tree-node-content-wrapper">
                 <span class="ant-tree-indent" aria-hidden="true"></span>
-                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.silkGraphics" data-i18n-title="menu.silkGraphicsHint" title="填充多边形；未填充时显示轮廓">丝印实心图形</span>
+                <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.silkGraphics" data-i18n-title="menu.silkGraphicsHint" data-ant-tip="填充多边形；未填充时显示轮廓">丝印实心图形</span>
                 <span class="ant-form-control">
                   <span class="settings-color-swatch-slot" data-vars="--pcb-silk-polygon" data-label="丝印实心图形颜色"></span>
                   <span class="ant-switch"><input id="silkGraphicsCheckbox" type="checkbox" checked onchange="IBOM.bom.silkGraphicsVisible(this.checked)"><span class="ant-switch-handle"></span></span>
@@ -500,7 +500,7 @@
               </span>
             </label>
             <label class="ant-form-item ant-form-item-label-row" id="textStrokeLabel">
-              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.textStroke" data-i18n-title="menu.textStrokeHint" title="位号、规格的画布色描边；不含装配位号与引脚号">文字描边</span>
+              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.textStroke" data-i18n-title="menu.textStrokeHint" data-ant-tip="位号、规格的画布色描边；不含装配位号与引脚号">文字描边</span>
               <span class="ant-form-control">
                 <span class="ant-switch"><input id="textStrokeCheckbox" type="checkbox" onchange="IBOM.bom.setTextStroke(this.checked)"><span class="ant-switch-handle"></span></span>
               </span>
@@ -527,7 +527,7 @@
               <span class="ant-switch"><input id="highlightRowOnClickCheckbox" type="checkbox" checked onchange="IBOM.bom.setHighlightRowOnClick(this.checked)"><span class="ant-switch-handle"></span></span>
             </label>
             <label class="ant-form-item">
-              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.autoLocateOnRowClick" data-i18n-title="menu.autoLocateOnRowClickHint" title="行高亮时把元件或网络移到画布中心并缩放；悬停需停留片刻">定位到元件 / 网络</span>
+              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.autoLocateOnRowClick" data-i18n-title="menu.autoLocateOnRowClickHint" data-ant-tip="行高亮时把元件或网络移到画布中心并缩放；悬停需停留片刻">定位到元件 / 网络</span>
               <span class="ant-switch"><input id="autoLocateOnRowClickCheckbox" type="checkbox" checked onchange="IBOM.bom.setAutoLocateOnRowClick(this.checked)"><span class="ant-switch-handle"></span></span>
             </label>
             <label class="ant-form-item">
@@ -548,11 +548,11 @@
                 <span id="checkboxColumnsSummary" class="checkbox-columns-summary text-ellipsis"></span>
                 <button id="editCheckboxColumnsBtn" type="button" class="ant-btn checkbox-columns-edit"
                         onclick="IBOM.bom.openCheckboxColumnsEditor()"
-                        data-i18n="menu.checkboxColumnsEdit" data-i18n-title="menu.checkboxColumnsEditHint" title="编辑勾选列与标记列">编辑</button>
+                        data-i18n="menu.checkboxColumnsEdit" data-i18n-title="menu.checkboxColumnsEditHint" data-ant-tip="编辑勾选列与标记列">编辑</button>
               </div>
             </div>
             <div id="markWhenCheckedContainer" hidden></div>
-            <label id="groupSelectsFilteredLabel" class="ant-form-item" data-i18n-title="menu.groupSelectsFilteredHint" title="勾选仅作用于搜索结果；无搜索时作用于整组">
+            <label id="groupSelectsFilteredLabel" class="ant-form-item" data-i18n-title="menu.groupSelectsFilteredHint" data-ant-tip="勾选仅作用于搜索结果；无搜索时作用于整组">
               <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.groupSelectsFiltered">只勾选搜到的</span>
               <span class="ant-form-control">
                 <span class="menu-tag" data-i18n="menu.groupedOnly">合并BOM</span>
@@ -563,11 +563,11 @@
           <div class="settings-group">
             <div class="settings-group-title" data-i18n="menu.group.appearance">外观和语言</div>
             <div class="ant-form-item">
-              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.colorTheme" title="界面主题">主题</span>
+              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.colorTheme" data-ant-tip="界面主题">主题</span>
               <span id="themeSeg" class="settings-seg-mount"></span>
             </div>
             <div class="ant-form-item">
-              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.language" title="界面语言">语言</span>
+              <span class="ant-form-label" data-scope="通" data-i18n-scope="menu.scope.user" data-i18n="menu.language" data-ant-tip="界面语言">语言</span>
               <span id="languageSeg" class="settings-seg-mount"></span>
             </div>
           </div>
@@ -577,15 +577,15 @@
               <button id="resetBoardSettingsBtn" class="ant-btn settings-reset-btn"
                       onclick="IBOM.util.resetSettings()"
                       data-i18n="menu.settings.resetBoard" data-i18n-title="menu.settings.resetBoardHint"
-                      title="仅清除当前板卡数据">本板</button>
+                      data-ant-tip="仅清除当前板卡数据">本板</button>
               <button id="resetUserSettingsBtn" class="ant-btn settings-reset-btn"
                       onclick="IBOM.util.resetUserSettings()"
                       data-i18n="menu.settings.resetUser" data-i18n-title="menu.settings.resetUserHint"
-                      title="仅清除跨板通用偏好">通用</button>
+                      data-ant-tip="仅清除跨板通用偏好">通用</button>
               <button id="resetAllSettingsBtn" class="ant-btn settings-reset-btn settings-reset-all"
                       onclick="IBOM.util.resetAllSettings()"
                       data-i18n="menu.settings.resetAll" data-i18n-title="menu.settings.resetAllHint"
-                      title="清除当前板卡数据与跨板偏好">全部</button>
+                      data-ant-tip="清除当前板卡数据与跨板偏好">全部</button>
             </div>
           </div>
           <div class="settings-group">
@@ -595,20 +595,20 @@
                 <span class="about-line about-line-self">
                   <a id="about-self-badge" class="about-badge about-badge-self about-self-link"
                      href="https://github.com/zyzy811/Silkbom" target="_blank" rel="noopener"
-                     data-i18n-title="menu.aboutSelfRepo" title="打开 Silkbom GitHub 仓库">Silkbom v1.0</a>
+                     data-i18n-title="menu.aboutSelfRepo" data-ant-tip="打开 Silkbom GitHub 仓库">Silkbom v1.0</a>
                 </span>
                 <span class="about-line about-line-upstream">
                   <a id="github-link" class="about-github" target="_blank" rel="noopener"
                      href="https://github.com/openscopeproject/InteractiveHtmlBom"
-                     data-i18n-title="menu.openSource" title="查看源码">
+                     data-i18n-title="menu.openSource" data-ant-tip="查看源码">
                     <svg class="about-icon-github" viewBox="0 0 1024 1024" aria-hidden="true"><path fill="currentColor" d="M511.6 76.3C264.3 76.2 64 276.4 64 523.5 64 718.9 189.3 885 363.8 946c23.5 5.9 19.9-10.8 19.9-22.2v-77.5c-135.7 15.9-141.2-73.9-150.3-88.9C215 726 171.5 718 184.5 703c30.9-15.9 62.4 4 98.9 57.9 26.4 39.1 77.9 32.5 104 26 5.7-23.5 17.9-44.5 34.7-60.8-140.6-25.2-199.2-111-199.2-213 0-49.5 16.3-95 48.3-131.7-20.4-60.5 1.9-112.3 4.9-120 58.1-5.2 118.5 41.6 123.2 45.3 33-8.9 70.7-13.6 112.9-13.6 42.4 0 80.2 4.9 113.5 13.9 11.3-8.6 67.3-48.8 121.3-43.9 2.9 7.7 24.7 58.3 5.5 118 32.4 36.8 48.9 82.7 48.9 132.3 0 102.2-59 188.1-200 212.9a127.5 127.5 0 0 1 38.1 91v112.5c.8 9 0 17.9 15 17.9 177.1-59.7 304.6-227 304.6-424.1 0-247.2-200.4-447.3-447.5-447.3z"/></svg>
                     <span>InteractiveHtmlBom</span>
                   </a>
-                  <span id="about-upstream-badge" class="about-badge" data-i18n-title="menu.aboutUpstream" title="基于上游 InteractiveHtmlBom 的修改版">fork v2.12</span>
+                  <span id="about-upstream-badge" class="about-badge" data-i18n-title="menu.aboutUpstream" data-ant-tip="基于上游 InteractiveHtmlBom 的修改版">fork v2.12</span>
                 </span>
                 <a class="about-line about-line-reference" target="_blank" rel="noopener"
                    href="https://github.com/ant-design/ant-design"
-                   data-i18n-title="menu.aboutReference" title="界面样式参考 Ant Design">
+                   data-i18n-title="menu.aboutReference" data-ant-tip="界面样式参考 Ant Design">
                   <span data-i18n="menu.aboutReference">界面样式参考 Ant Design</span>
                 </a>
               </span>
@@ -620,7 +620,7 @@
       </div>
       <button id="fullscreenToggleBtn" class="menubtn hideonprint"
               onclick="IBOM.bom.toggleFullscreen()"
-              data-i18n-title="menu.fullscreen" title="全屏"
+              data-i18n-title="menu.fullscreen" data-ant-tip="全屏"
               aria-label="全屏" aria-pressed="false">
         <svg class="icon-expand" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></g></svg>
         <svg class="icon-shrink" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></g></svg>
@@ -665,23 +665,28 @@
             </label>
           </div>
         </div>
+        <!-- 三个开关按钮：状态靠两套 Lucide 图标 + tooltip 表达，不再靠选中淡底。
+             aria-pressed 保留给读屏器与状态同步；icon-on/off 由对应 refresh 函数切 display。 -->
         <button id="highlight-mode-btn" class="ant-btn ant-btn-icon" type="button" aria-pressed="true"
-                data-i18n-title="menu.highlightRowClickHint" title="点击 BOM 行时高亮元件"
+                data-i18n-title="menu.highlightRowClickHint" data-ant-tip="点击 BOM 行时高亮元件"
                 aria-label="点击高亮元件" onclick="IBOM.bom.toggleHighlightRowOnClick()">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 2.1 12.2 8.1 8.4 8.9 6.6 12.5z"/><path d="M10.4 10.6l2.6 2.6"/></g></svg>
+          <svg class="icon-on" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="M6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></g></svg>
+          <svg class="icon-off" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="display:none"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></g></svg>
         </button>
         <button id="auto-locate-btn" class="ant-btn ant-btn-icon" type="button" aria-pressed="true"
-                data-i18n-title="menu.autoLocateOnRowClickHint"
-                title="行高亮时把元件或网络移到画布中心并缩放；悬停需停留片刻"
+                data-i18n-title="menu.autoLocateOnHint"
+                data-ant-tip="当前：自动定位开。高亮后把元件或网络移到画布中心并缩放。点击关闭。"
                 aria-label="定位到元件 / 网络" onclick="IBOM.bom.toggleAutoLocateOnRowClick()">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2"/></g></svg>
+          <svg class="icon-on" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></g></svg>
+          <svg class="icon-off" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="display:none"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M12 2v3"/><path d="M18.89 13.24a7 7 0 0 0-8.13-8.13"/><path d="M19 12h3"/><path d="M2 12h3"/><path d="m2 2 20 20"/><path d="M7.05 7.05a7 7 0 0 0 9.9 9.9"/></g></svg>
         </button>
         <button id="exact-ref-btn" class="ant-btn ant-btn-icon" type="button" aria-pressed="false"
-                data-i18n-title="menu.exactRefTitle" title="精确位号匹配"
-                aria-label="精确位号匹配" onclick="IBOM.bom.toggleExactRefMode()">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5H3.5v9h2M10.5 3.5h2v9h-2"/><path d="M5.8 6.4h4.4M5.8 9.6h4.4"/></g></svg>
+                data-i18n-title="menu.fuzzyRefHint" data-ant-tip="当前：模糊搜索。输入片段即可命中位号、规格、封装。点击切换为精确匹配。"
+                aria-label="模糊搜索" onclick="IBOM.bom.toggleExactRefMode()">
+          <svg class="icon-on" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="display:none"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" x2="19" y1="9" y2="9"/><line x1="5" x2="19" y1="15" y2="15"/></g></svg>
+          <svg class="icon-off" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15a6.5 6.5 0 0 1 7 0 6.5 6.5 0 0 0 7 0"/><path d="M5 9a6.5 6.5 0 0 1 7 0 6.5 6.5 0 0 0 7 0"/></g></svg>
         </button>
-        <button id="copy" class="ant-btn ant-btn-icon" data-i18n-title="menu.copyTitle" title="复制 BOM 表到剪贴板"
+        <button id="copy" class="ant-btn ant-btn-icon" data-i18n-title="menu.copyTitle" data-ant-tip="复制 BOM 表到剪贴板"
                 aria-label="复制" onclick="IBOM.util.saveBomTable('clipboard', this)">
           <svg viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></g></svg>
         </button>

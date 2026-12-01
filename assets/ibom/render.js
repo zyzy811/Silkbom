@@ -2282,7 +2282,7 @@ function contextCopyRow(text, textClass, fullTextGetter) {
   btn.type = "button";
   btn.className = "ctx-copy-btn";
   btn.setAttribute("aria-label", IBOM.i18n.text("menu.ctxCopyInfo"));
-  btn.title = IBOM.i18n.text("menu.ctxCopyInfo");
+  btn.setAttribute("data-ant-tip", IBOM.i18n.text("menu.ctxCopyInfo"));
   btn.appendChild(contextCopyIcon());
   function doCopy(e) {
     e.stopPropagation();
