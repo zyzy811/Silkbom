@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "version": "0.6.0",
+  "pub_date": "2026-12-01T07:50:12Z",
+  "channel": "stable",
+  "assets": [
+    {
+      "kind": "setup",
+      "name": "Silkbom-0.6.0-windows-x86_64-setup.exe",
+      "size": 6613863,
+      "sha256": "3cde7012030f9ca69325a82f300658e85bda095f26bafe94b7bc247902592e26",
+      "url": "https://gitee.com/zy811/Silkbom/releases/download/v0.6.0/Silkbom-0.6.0-windows-x86_64-setup.exe"
+    },
+    {
+      "kind": "portable",
+      "name": "Silkbom-0.6.0-windows-x86_64-portable.zip",
+      "size": 6907396,
+      "sha256": "680bd05dccbdf26b18023a2999d7273031da06e1ebc1a8c671703d6d9f3503ac",
+      "url": "https://gitee.com/zy811/Silkbom/releases/download/v0.6.0/Silkbom-0.6.0-windows-x86_64-portable.zip"
+    }
+  ]
+}
